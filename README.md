@@ -90,6 +90,20 @@ artifact names and upload contract stay unchanged:
   verified Linux OBS 32.2.0 binary package before either upload. Caller-owned
   license and payload policy remain authoritative; no ABI or runtime claim.
 
+- `collect-qualification: true` with `upload-artifacts: true` and an updated
+  `engine-revision` adds one Ubuntu collector job after the entire selected
+  matrix succeeds. It reuses the verified Linux engine, independently
+  reconciles the planned matrix, and downloads only the planned package
+  families. It emits a static-only `qualification.json` in a distinct
+  `obs-ci-qualification-MODULE-PUBLIC-attempt-N` artifact (14-day retention).
+  Prefer enabling both retry-safe options for partial reruns. The collector
+  selects the latest numeric named attempt for each leg, refuses corrupt
+  latest candidates rather than falling back, and requires source and
+  corresponding binary attempts to match. A flattened single-binary download
+  has unknown artifact name/attempt, not an invented attempt. No extra
+  token permissions, caller code execution, runtime/ABI attestation or release
+  publication. If the engine bundle has expired, use a fresh dispatch.
+
 Use a shared engine pin containing these scripts. No caller must adopt an
 unqualified shared revision.
 
@@ -339,7 +353,13 @@ directory (one exact subdirectory per selected artifact), independently audit:
     python3 scripts/collect_caller.py --engine target/release/obs-ci --downloads /path/to/downloads --module example --minimum-tests 10 --profile linux --caller-revision FULL_CALLER_SHA --workflow-pin FULL_WORKFLOW_SHA
 
 Add `--package-name`, `--source-package`, `--target`, `--obs-version`,
-`--run-id` or `--feature-variant` as appropriate. The script derives expected
+`--run-id`, `--caller-repository` or `--feature-variant` as appropriate.
+Use `--engine-pin` to declare the engine revision separately from the reusable
+workflow pin; the automatic collector does not assume those revisions match.
+Manual selection rejects duplicate attempts by default; use `--select-latest
+--run-attempt N` only for candidates from the same run. Optional
+`--planned-matrix-json` cross-checks the independent matrix against the
+workflow plan. The script derives expected
 legs from the Rust planner, rejects missing/extra/ambiguous artifact sets,
 rechecks exact file membership, checksum, native format/architecture/exports,
 and cross-verifies source payloads against the actual Linux OBS32.2.0 binary.

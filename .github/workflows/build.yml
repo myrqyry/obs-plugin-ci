@@ -64,6 +64,10 @@ on:
         description: Optional cache namespace for bypassing a known rejected immutable slot
         type: string
         default: ""
+      collect-qualification:
+        description: Independently audit all downloaded packages and upload a static qualification report
+        type: boolean
+        default: false
       retry-safe-artifacts:
         description: Suffix test package artifact names on reruns; archive names stay stable
         type: boolean
@@ -83,6 +87,7 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       engines: ${{ steps.matrix.outputs.engines }}
+      package-pattern: ${{ steps.matrix.outputs.package-pattern }}
     steps:
       - name: Select qualified matrix
         id: matrix
@@ -101,6 +106,8 @@ jobs:
           RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
           SDK_CACHE_RECOVERY: ${{ inputs.linux-sdk-cache-recovery }}
           SDK_CACHE_GENERATION: ${{ inputs.linux-sdk-cache-generation }}
+          COLLECT_QUALIFICATION: ${{ inputs.collect-qualification }}
+          UPLOAD_ARTIFACTS: ${{ inputs.upload-artifacts }}
         run: |
           python3 - <<'PYTHON'
           import json, os, re
@@ -138,6 +145,12 @@ jobs:
               raise SystemExit("Cache recovery and generation require Linux SDK caching")
           if generation and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", generation):
               raise SystemExit("Invalid SDK cache generation")
+          collect = os.environ.get("COLLECT_QUALIFICATION", "false")
+          upload = os.environ.get("UPLOAD_ARTIFACTS", "true")
+          if collect not in ("true", "false") or upload not in ("true", "false"):
+              raise SystemExit("Invalid qualification/upload option")
+          if collect == "true" and (not engine or upload != "true"):
+              raise SystemExit("Qualification collection requires a pinned engine and uploaded artifacts")
           rows = [
               {'target': 'linux-x86_64', 'label': 'Linux x86_64', 'runner': 'ubuntu-24.04', 'obs': '32.2.0', 'extension': 'tar.gz'},
               {'target': 'windows-x64', 'label': 'Windows x64', 'runner': 'windows-2025-vs2026', 'obs': '32.2.0', 'extension': 'zip'},
@@ -156,9 +169,15 @@ jobs:
           if engine:
               for row in rows:
                   hosts.setdefault(row["target"], {"target": row["target"], "runner": row["runner"]})
+          public = os.environ["PUBLIC_NAME"]
+          bases = [f"{public}-{r['target']}-obs{r['obs']}-test" for r in rows]
+          if source == "true":
+              bases.append(f"{public}-source")
+          pattern = (bases[0] if len(bases) == 1 else "{" + ",".join(bases) + "}") + "{,-attempt-[1-9]*}"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("matrix=" + json.dumps({"include": rows}, separators=(",", ":")) + "\n")
               out.write("engines=" + json.dumps({"include": list(hosts.values())}, separators=(",", ":")) + "\n")
+              out.write("package-pattern=" + pattern + "\n")
           PYTHON
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,9 +275,14 @@ jobs:
         shell: bash
         env:
           RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
+          COLLECT_QUALIFICATION: ${{ inputs.collect-qualification }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$ENGINE_REVISION"
+          if [[ "$COLLECT_QUALIFICATION" == true ]]; then
+            python scripts/collect_caller.py --help | grep -- '--planned-matrix-json'
+            python scripts/collect_caller.py --help | grep -- '--select-latest'
+          fi
           if [[ "$RETRY_ENGINE" == true ]]; then
             python scripts/engine_bundle.py select --help >/dev/null
           fi
@@ -673,3 +697,80 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  collect:
+    needs: [plan, engines, build]
+    if: ${{ !cancelled() && inputs.collect-qualification && needs.plan.result == 'success' && needs.engines.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ENGINE_REVISION: ${{ inputs.engine-revision }}
+      MODULE: ${{ inputs.module }}
+      PUBLIC_NAME: ${{ inputs.package-name || inputs.module }}
+      PROFILE: ${{ inputs.profile }}
+      MINIMUM_TESTS: ${{ inputs.minimum-tests }}
+      SOURCE_PACKAGE: ${{ inputs.source-package }}
+      RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
+      ENGINE_ARTIFACT_BASE: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-linux-x86_64
+      PLANNED_MATRIX: ${{ needs.plan.outputs.matrix }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myrqyry/obs-plugin-ci
+          ref: ${{ inputs.engine-revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Download exact Linux engine bundle
+        if: ${{ !inputs.retry-safe-engine-artifacts }}
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-linux-x86_64
+          path: ${{ runner.temp }}/qualification-engine
+      - name: Download Linux engine attempt candidates
+        if: inputs.retry-safe-engine-artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-linux-x86_64{,-attempt-[1-9]*}
+          path: ${{ runner.temp }}/qualification-engine
+          merge-multiple: false
+      - name: Download caller package candidates
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: ${{ needs.plan.outputs.package-pattern }}
+          path: ${{ runner.temp }}/qualification-downloads
+          merge-multiple: false
+      - name: Independently audit caller packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ENGINE_REVISION"
+          if [[ "$RETRY_ENGINE" == true ]]; then
+            executable=$(python scripts/engine_bundle.py select --target linux-x86_64 \
+              --revision "$ENGINE_REVISION" --directory "$RUNNER_TEMP/qualification-engine" \
+              --artifact-base "$ENGINE_ARTIFACT_BASE" --run-attempt "$GITHUB_RUN_ATTEMPT")
+          else
+            executable=$(python scripts/engine_bundle.py verify --target linux-x86_64 \
+              --revision "$ENGINE_REVISION" --directory "$RUNNER_TEMP/qualification-engine")
+          fi
+          source_args=()
+          if [[ "$SOURCE_PACKAGE" == true ]]; then source_args+=(--source-package); fi
+          report="$RUNNER_TEMP/qualification-report"
+          mkdir "$report"
+          python scripts/collect_caller.py --engine "$executable" \
+            --downloads "$RUNNER_TEMP/qualification-downloads" --module "$MODULE" \
+            --package-name "$PUBLIC_NAME" --profile "$PROFILE" --minimum-tests "$MINIMUM_TESTS" \
+            --caller-repository "$GITHUB_REPOSITORY" --caller-revision "$GITHUB_SHA" --engine-pin "$ENGINE_REVISION" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --select-latest \
+            --planned-matrix-json "$PLANNED_MATRIX" "${source_args[@]}" > "$report/.qualification.tmp"
+          mv "$report/.qualification.tmp" "$report/qualification.json"
+          printf '### Independent static package qualification\n\nAll selected packages passed checksum, native metadata and applicable source-payload verification. This is not OBS runtime or ABI qualification.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload caller qualification report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: obs-ci-qualification-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification-report/qualification.json
+          if-no-files-found: error
+          retention-days: 14

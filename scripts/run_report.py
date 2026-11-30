@@ -29,6 +29,11 @@ BOUNDARIES = {
     "Cross-verify source payload": "source-verification",
     "Upload verified test package": "artifact-upload",
     "Upload verified source package": "artifact-upload",
+    "Download exact Linux engine bundle": "engine-transport",
+    "Download Linux engine attempt candidates": "engine-transport",
+    "Download caller package candidates": "artifact-download",
+    "Independently audit caller packages": "artifact-qualification",
+    "Upload caller qualification report": "artifact-upload",
 }
 RECOVERY = {
     "infrastructure-budget-blocked": "Stop hosted retries; preserve visibility and budget; run eligible local checks.",
@@ -39,6 +44,7 @@ RECOVERY = {
     "artifact-upload": "Inspect artifact names and collisions; preserve prior immutable artifacts.",
     "artifact-verification": "Inspect exact archive, manifest and caller output without publishing.",
     "source-verification": "Inspect source archive and compare payload manifest against binary.",
+    "artifact-qualification": "Inspect selected attempts, matrix, checksums and native metadata; do not substitute older rejected packages.",
 }
 
 

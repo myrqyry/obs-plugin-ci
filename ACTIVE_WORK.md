@@ -481,3 +481,43 @@ qualification retained but no new full SDK rebuild (local disk low).
 No new hosted runs, cache upload/restore or caller migration. Hosted
 matrix/partial rerun pilot, automatic production artifact collector job,
 dashboard integration and target runtime/feature qualification remain.
+
+## 2026-11-30: automatic independent production package qualification
+
+Continuation of 293a1a4. New opt-in collect-qualification requires a pinned
+caller engine and upload-artifacts. The planning step emits the exact
+expected package-family glob; the collector job runs only after plan,
+engine and entire selected native matrix succeed. It checks out the pinned
+engine, reuses the verified Linux executable (exact or retry-aware same-run
+transport), independently compares the Rust plan against the original
+workflow matrix, and downloads only expected package families. It emits
+qualification.json and a short summary only after successful audit, then
+uploads an immutable attempt-specific report for 14 days. No additional
+token permissions, caller checkout/execution, SDK build or release.
+
+Manual collector remains strict about duplicate candidates unless explicit
+select-latest/run-attempt is provided. Latest mode selects numeric latest
+per leg, rejects future attempts/unexpected artifacts, never falls back on
+corrupt newest bytes, requires source and matching binary attempts to
+agree, and handles flattened single-binary downloads without inventing
+the artifact name or attempt. Report records candidate names, repository,
+caller SHA, run ID/attempt, engine pin separately from the declared
+workflow pin, matrix reconciliation, static module and source receipts.
+Requested test minimums, metadata and attempt-name inferences are not
+proof of test execution, hosted provenance, ABI or runtime. Run-report
+classifies collector-specific failures.
+
+Local pinned Rust 1.93.1: 22 Rust, 27 workflow, 5 static audit, 2 installer,
+1 run-report, 3 parity, 6 qualification, 5 engine bundle, 7 native caller
+tests passed (78 total); final run-report classification change retested.
+Fmt/Clippy/build, static workflow audit and diff checks passed.
+Actionlint 1.7.11 passed with the previously documented macos-26-intel
+label exception (shell/pyflakes off). Local minimatch confirmed expected
+brace patterns; actual hosted download still untested. Replayed actual
+collector shell step using a pinned local script fixture and real compiled
+engine/native package: named attempts and singleton succeeded, tampered
+archive and mismatched matrix produced no report or success summary.
+Source/binary attempt mismatch rejected and matching source payload passed.
+No new hosted run or caller migration. Next: pilot hosted collector and
+partial rerun behavior; dashboard ingestion and real target runtime/feature
+qualification remain. No push or release.

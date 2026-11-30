@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
+import yaml
 import subprocess
 import sys
 import tempfile
@@ -85,6 +87,154 @@ class Qualification(unittest.TestCase):
             archive = next((downloads / f"rust-fixture-{target}-obs32.2.0-test").glob("rust-fixture-*"))
             archive.write_bytes(archive.read_bytes() + b"tamper")
             self.assertNotEqual(collect().returncode, 0)
+
+    def test_hosted_selection_picks_latest_and_never_falls_back(self):
+        target = TARGETS[(platform.system(), platform.machine().lower())]
+        with tempfile.TemporaryDirectory() as tmp:
+            downloads = Path(tmp) / "downloads"
+            for obs in ("32.2.0", "33.0.3"):
+                run("build", "--engine", ENGINE, "--work", downloads, "--target", target,
+                    "--obs-version", obs)
+            for path in downloads.rglob("*-RECEIPT.json"):
+                path.unlink()
+            base = f"rust-fixture-{target}-obs32.2.0-test"
+            for attempt in (2, 10):
+                shutil.copytree(downloads / base, downloads / f"{base}-attempt-{attempt}")
+            command = [sys.executable, str(ROOT / "scripts/collect_caller.py"),
+                       "--engine", str(ENGINE), "--downloads", str(downloads),
+                       "--module", "fixture", "--package-name", "rust-fixture",
+                       "--minimum-tests", "1", "--target", target,
+                       "--caller-revision", "a" * 40, "--engine-pin", "b" * 40,
+                       "--select-latest", "--run-attempt", "10"]
+            def collect(*extra):
+                return subprocess.run([*command, *extra], capture_output=True, text=True)
+            result = collect()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            receipt = json.loads(result.stdout)
+            self.assertEqual([row["artifact_attempt"] for row in receipt["modules"]], [10, 1])
+            self.assertIsNone(receipt["declared_workflow_pin"])
+            self.assertEqual(receipt["declared_engine_revision"], "b" * 40)
+            self.assertFalse(receipt["hosted_provenance_verified"])
+            self.assertEqual(len(receipt["modules"][0]["artifact_candidates"]), 3)
+            self.assertNotEqual(collect("--run-attempt", "9").returncode, 0)
+            latest = downloads / f"{base}-attempt-10"
+            archive = next(latest.glob("rust-fixture-*"))
+            archive.write_bytes(archive.read_bytes() + b"tamper")
+            self.assertNotEqual(collect().returncode, 0)
+            flat = Path(tmp) / "flat"
+            shutil.copytree(downloads / base, flat)
+            result = collect("--downloads", str(flat), "--obs-version", "32.2.0")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            module = json.loads(result.stdout)["modules"][0]
+            self.assertIsNone(module["artifact_attempt"])
+            self.assertIsNone(module["artifact"])
+            self.assertNotEqual(collect("--downloads", str(flat)).returncode, 0)
+
+    def test_source_and_binary_attempts_must_match(self):
+        if platform.system() != "Linux":
+            self.skipTest("Linux source package fixture")
+        with tempfile.TemporaryDirectory() as tmp:
+            downloads = Path(tmp) / "downloads"
+            run("build", "--engine", ENGINE, "--work", downloads, "--target", "linux-x86_64",
+                "--obs-version", "32.2.0", "--emit-source")
+            for path in downloads.rglob("*-RECEIPT.json"):
+                path.unlink()
+            binary = downloads / "rust-fixture-linux-x86_64-obs32.2.0-test"
+            source = downloads / "rust-fixture-source"
+            shutil.copytree(binary, binary.with_name(binary.name + "-attempt-2"))
+            command = [sys.executable, str(ROOT / "scripts/collect_caller.py"),
+                       "--engine", str(ENGINE), "--downloads", str(downloads),
+                       "--module", "fixture", "--package-name", "rust-fixture",
+                       "--minimum-tests", "1", "--profile", "linux-obs32", "--source-package",
+                       "--caller-revision", "a" * 40, "--engine-pin", "b" * 40,
+                       "--select-latest", "--run-attempt", "2"]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("attempt", result.stderr.lower())
+            shutil.copytree(source, source.with_name(source.name + "-attempt-2"))
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)["source"]["receipt"]["payload_verified"])
+
+    @unittest.skipUnless(platform.system() == "Linux", "Replay Linux collector workflow")
+    def test_actual_collector_job_audits_downloads_and_publishes_no_failed_report(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        job = workflow["jobs"]["collect"]
+        step = next(s for s in job["steps"] if s.get("name") == "Independently audit caller packages")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pinned = root / "pinned"
+            (pinned / "scripts").mkdir(parents=True)
+            for name in ("engine_bundle.py", "collect_caller.py", "qualify.py"):
+                shutil.copyfile(ROOT / "scripts" / name, pinned / "scripts" / name)
+            shutil.copyfile(ROOT / "Cargo.lock", pinned / "Cargo.lock")
+            subprocess.run(["git", "init", "-q", str(pinned)], check=True)
+            subprocess.run(["git", "-C", str(pinned), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(pinned), "-c", "user.name=Fixture",
+                            "-c", "user.email=fixture@example.invalid", "commit",
+                            "-qm", "Pin collector scripts"], check=True)
+            revision = subprocess.check_output(["git", "-C", str(pinned), "rev-parse", "HEAD"], text=True).strip()
+            engine_bundle = root / "engine"
+            subprocess.run([sys.executable, str(pinned / "scripts/engine_bundle.py"),
+                            "pack", "--target", "linux-x86_64", "--revision", revision,
+                            "--binary", str(ENGINE), "--directory", str(engine_bundle)], check=True)
+            downloads = root / "downloads"
+            run("build", "--engine", ENGINE, "--work", downloads, "--target", "linux-x86_64",
+                "--obs-version", "32.2.0", "--emit-source")
+            for path in downloads.rglob("*-RECEIPT.json"):
+                path.unlink()
+            binary_name = "rust-fixture-linux-x86_64-obs32.2.0-test"
+            matrix = json.loads(run("plan", "--engine", ENGINE, "--targets", "linux-x86_64",
+                                    "--obs-versions", "32.2.0").stdout)
+            for row in matrix["include"]:
+                row.pop("emit_source")
+            engine_base = f"obs-ci-engine-fixture-rust-fixture-{revision}-linux-x86_64"
+            for mode in ("success", "singleton", "matrix-drift", "tampered"):
+                with self.subTest(mode=mode):
+                    work = root / mode
+                    work.mkdir()
+                    received = work / "qualification-engine"
+                    received.mkdir()
+                    shutil.copytree(engine_bundle, received / engine_base)
+                    shutil.copytree(engine_bundle, received / (engine_base + "-attempt-2"))
+                    if mode == "singleton":
+                        shutil.copytree(downloads / binary_name, work / "qualification-downloads")
+                    else:
+                        shutil.copytree(downloads, work / "qualification-downloads")
+                    if mode == "tampered":
+                        archive = next((work / "qualification-downloads" / binary_name).glob("*.tar.gz"))
+                        archive.write_bytes(archive.read_bytes() + b"tampered")
+                    summary = work / "summary"
+                    env = {**os.environ, "RUNNER_TEMP": str(work), "ENGINE_REVISION": revision,
+                           "MODULE": "fixture", "PUBLIC_NAME": "rust-fixture", "PROFILE": "linux-obs32",
+                           "MINIMUM_TESTS": "1", "SOURCE_PACKAGE": "false" if mode == "singleton" else "true",
+                           "RETRY_ENGINE": "true", "ENGINE_ARTIFACT_BASE": engine_base,
+                           "PLANNED_MATRIX": json.dumps({"include": []} if mode == "matrix-drift" else matrix),
+                           "GITHUB_SHA": "a" * 40, "GITHUB_REPOSITORY": "fixture/example",
+                           "GITHUB_RUN_ID": "1234", "GITHUB_RUN_ATTEMPT": "3",
+                           "GITHUB_STEP_SUMMARY": str(summary)}
+                    result = subprocess.run(["bash", "-c", step["run"]], cwd=pinned, env=env,
+                                            capture_output=True, text=True)
+                    report = work / "qualification-report/qualification.json"
+                    if mode in ("matrix-drift", "tampered"):
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse(report.exists())
+                        self.assertFalse(summary.exists())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        receipt = json.loads(report.read_text())
+                        self.assertTrue(receipt["matrix_cross_checked"])
+                        self.assertEqual(receipt["declared_engine_revision"], revision)
+                        self.assertEqual(receipt["declared_caller_repository"], "fixture/example")
+                        self.assertEqual(receipt["declared_run_id"], "1234")
+                        self.assertFalse(receipt["runtime_verified"])
+                        self.assertFalse(receipt["test_execution_verified"])
+                        self.assertTrue(summary.exists())
+                        if mode == "singleton":
+                            self.assertIsNone(receipt["modules"][0]["artifact_attempt"])
+                            self.assertIsNone(receipt["source"])
+                        else:
+                            self.assertTrue(receipt["source"]["receipt"]["payload_verified"])
 
     def test_local_fixture_round_trip_and_tamper_detection(self):
         target = TARGETS[(platform.system(), platform.machine().lower())]

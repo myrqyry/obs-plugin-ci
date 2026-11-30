@@ -182,8 +182,8 @@ class Contract(unittest.TestCase):
                 result = subprocess.run(shell_command(step), env=env, capture_output=True)
                 if result.returncode:
                     return None
-                return {k: json.loads(v) for k, v in
-                        (line.split("=", 1) for line in output.read_text().splitlines())}
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                return {k: json.loads(values[k]) for k in ("matrix", "engines")}
         self.assertEqual(len(run("full")["matrix"]["include"]), 8)
         engines = run("full")["engines"]["include"]
         self.assertEqual(len(engines), 4)
@@ -222,6 +222,46 @@ class Contract(unittest.TestCase):
         self.assertIn("repair-key", repair["with"]["key"])
         self.assertIn("recovered", steps["Save repaired Linux SDK"]["if"])
         self.assertIn("cache-hit", steps["Save repaired Linux SDK"]["if"])
+
+    def test_automatic_qualification_requires_upload_and_pinned_engine(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["collect-qualification"]["default"], "false")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("linux", "caller", COLLECT_QUALIFICATION="true"))
+        self.assertIsNone(self.plan("linux", "caller", COLLECT_QUALIFICATION="true",
+                                    ENGINE_REVISION=pin, UPLOAD_ARTIFACTS="false"))
+        self.assertIsNotNone(self.plan("linux", "caller", COLLECT_QUALIFICATION="true",
+                                       ENGINE_REVISION=pin, UPLOAD_ARTIFACTS="true"))
+        job = self.workflow["jobs"]["collect"]
+        self.assertEqual(set(job["needs"]), {"plan", "engines", "build"})
+        self.assertIn("needs.build.result == 'success'", job["if"])
+        self.assertIn("inputs.collect-qualification", job["if"])
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        steps = {s.get("name"): s for s in job["steps"]}
+        self.assertEqual(steps["Download caller package candidates"]["with"]["merge-multiple"], "false")
+        self.assertIn("needs.plan.outputs.package-pattern", steps["Download caller package candidates"]["with"]["pattern"])
+        self.assertIn("--planned-matrix-json", steps["Independently audit caller packages"]["run"])
+        self.assertIn("--engine-pin", steps["Independently audit caller packages"]["run"])
+        self.assertIn("github.run_attempt", steps["Upload caller qualification report"]["with"]["name"])
+        self.assertNotIn("overwrite", steps["Upload caller qualification report"]["with"])
+
+    def test_package_pattern_comes_from_actual_planned_legs(self):
+        step = self.workflow["jobs"]["plan"]["steps"][0]
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "output"
+            env = {**os.environ, "PROFILE": "linux-obs32", "DRIVER": "caller",
+                   "SOURCE_PACKAGE": "true", "MODULE": "example", "PUBLIC_NAME": "public-example",
+                   "MINIMUM_TESTS": "1", "GITHUB_OUTPUT": str(output)}
+            subprocess.run(shell_command(step), env=env, check=True, capture_output=True)
+            values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+            self.assertEqual(values["package-pattern"],
+                             "{public-example-linux-x86_64-obs32.2.0-test,public-example-source}{,-attempt-[1-9]*}")
+            output.unlink()
+            subprocess.run(shell_command(step), env={**env, "SOURCE_PACKAGE": "false"},
+                           check=True, capture_output=True)
+            values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+            self.assertEqual(values["package-pattern"],
+                             "public-example-linux-x86_64-obs32.2.0-test{,-attempt-[1-9]*}")
 
     def test_sdk_namespace_guard_rejects_ignored_generation_and_old_engine(self):
         step = next(s for s in self.steps if s.get("name") == "Validate SDK cache namespace")

@@ -21,6 +21,8 @@ class Report(unittest.TestCase):
             {"databaseId": 4, "name": "green", "status": "completed", "conclusion": "success",
              "steps": [{"name": "Upload verified test package", "status": "completed", "conclusion": "success"}]},
             {"databaseId": 5, "name": "skipped", "status": "completed", "conclusion": "skipped", "steps": []},
+            {"databaseId": 6, "name": "collect", "status": "completed", "conclusion": "failure",
+             "steps": [{"name": "Independently audit caller packages", "status": "completed", "conclusion": "failure"}]},
         ]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.json"
@@ -32,7 +34,7 @@ class Report(unittest.TestCase):
                                     check=True, capture_output=True, text=True)
             report = json.loads(result.stdout)
             self.assertEqual([job["category"] for job in report["jobs"]],
-                             ["infrastructure-budget-blocked", "sdk-cache", "unstarted-unknown", "job-success", "skipped"])
+                             ["infrastructure-budget-blocked", "sdk-cache", "unstarted-unknown", "job-success", "skipped", "artifact-qualification"])
             self.assertFalse(report["qualification_verified"])
             self.assertEqual(report["jobs"][1]["failed_step"], "Restore or prepare Linux SDK")
 
