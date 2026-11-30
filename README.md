@@ -465,6 +465,28 @@ closed. Partial evidence survives errors, but `capture.json` and the Loam
 import are not emitted before requested checks succeed. This command
 does not schedule, rerun, install, or publish anything.
 
+### Isolated packaged Linux runtime initialization
+
+For trusted caller packages only, the Linux runtime smoke tool separately
+tests the exact downloaded binary against a specified real libobs library:
+
+    python3 scripts/runtime_smoke.py --archive PATH_TO_PACKAGE.tar.gz --qualification qualification.json --engine target/release/obs-ci --libobs /path/to/libobs.so.30 --module MODULE --obs-version 32.2.0 --source-id EXPECTED_REGISTERED_ID --output NEW_EVIDENCE_DIRECTORY
+
+The package must be next to its SHA256SUMS, and its independent native
+inspection must match the qualification receipt. The tool checks the exact
+runtime version, opens and initializes the actual packaged module, checks
+newly registered source IDs and shuts down. It uses a separate Xvfb process,
+temporary HOME/XDG paths and a fresh extraction directory. No installation
+or live OBS profile changes. It executes trusted plugin code and is NOT a
+security sandbox. Requires Linux x86_64, Python 3.11+, Xvfb and a compatible
+installed libobs/dependency environment. Repeat `--dependency-dir` for
+explicit trusted non-system library paths (e.g. isolated FFmpeg 8 for
+OBS 33). Inherited dynamic-library overrides are not used. Output
+runtime.json is a separate,
+narrow module initialization receipt with archive and libobs digests; no
+frontend, rendering or full ABI certification is inferred. A failure keeps
+the runtime log but emits no successful runtime receipt.
+
 For isolated real installer testing, snapshot the known old-owned tree and
 the expected-new tree mapped to the installer's destination layout, and
 snapshot the fixture destination before and after the actual installer

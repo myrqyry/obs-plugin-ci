@@ -722,3 +722,93 @@ No release, default-branch publication, other caller migration, or
 production cache deletion. Next inspect six-leg results and collector,
 then qualify Apple Silicon separately when runner capacity permits
 (explicit filter with Linux for collector) and source/runtime boundaries.
+
+## 2026-11-30: six real native legs qualified; independent follow-up pilots
+
+Run 46429763581 attempt 1 at shared pin 1d3ef7a and Retro Effects
+fc4c092 completed successfully (all 11 jobs). Both OBS 32.2.0 and
+33.0.3 on Linux x86_64, Windows x64 and macOS Intel. Downloaded all six
+packages, current report and run metadata with capture_run.py; independent
+local engine re-audit reproduced all six native receipts exactly.
+Linux logs verified 25 required CTest cases and 36 installed assets on
+each OBS version, with primary SDK cache saves observed. Evidence and
+Loam import retained at
+~/loam/.cache/obs-ci-observations/obs-retro-effects/46429763581/capture-attempt-1/
+including both Linux job logs. Static package qualification is not
+blanket runtime/ABI qualification. Apple Silicon excluded explicitly.
+
+Created isolated Retro Effects worktree
+~/loam/.worktrees/obs-retro-effects-arm64-pilot, branch
+ci/qualification-arm64-pilot, commit 59e1371, same engine pin and caller
+tests, targets linux-x86_64,macos-arm64 (both OBS versions). Pushed
+only pilot branch and dispatched
+https://github.com/myrqyry/obs-retro-effects/actions/runs/46441153176
+Apple Silicon engine queued at first observation.
+
+Created isolated Framerot worktree
+~/loam/.worktrees/framerot-source-pilot from clean 6690e5f, branch
+ci/qualification-source-pilot. Commits c4a0115 and 9aa0907: updated
+shared workflow/engine pins, Linux OBS32 profile, cache recovery,
+retry-safe artifacts, source cross-verification and collector. Adapter
+uses verified engine checkout and exact workflow pin instead of
+duplicating compilation. Preserved source archive, payload manifest and
+18-test floor. All eight existing/new Python contract tests and README
+link check passed; bash syntax and diff check passed. New test rejects
+missing and wrong-revision engine using a real isolated Git checkout;
+initial simulated Git test triggered pre-push guard, replaced without
+bypassing guard. Pushed only pilot branch and dispatched
+https://github.com/myrqyry/framerot/actions/runs/46441299600
+No production caller pins, main branches, or release changed.
+
+## 2026-11-30: source payload and packaged Linux runtime qualification
+
+Retro Effects run 46429763581 attempt 2 succeeded. Exact capture and
+independent local audit reproduced all six package receipts; selected
+Linux OBS32 attempt-2 plus original five other package artifacts.
+Framerot run 46441299600 attempt 1 succeeded all four jobs at shared
+pin 1d3ef7a and caller 9aa0907. Actual downloaded source archive contains
+68 regular files, SHA256 8c75d57eb68603da935fbe9a46914611137d9da0df95c9aeaf6b58be282ceaea;
+all seven binary payload manifest entries matched. Independent capture
+reproduced native and source receipts. Evidence at:
+Evidence paths under ~/loam/.cache/obs-ci-observations/
+obs-retro-effects/46429763581/capture-attempt-2/ and
+framerot/46441299600/capture-attempt-1/.
+Apple Silicon isolated run 46441153176 failed again before acquisition
+of macos-26 hosted runner (explicit GitHub capacity annotation). Metadata
+and annotations retained under its attempt-1 evidence directory.
+
+Compared actual OBS32 fingerprints of six-leg attempts 1 and 2: only
+cache_key and package_db_sha256 differ. OS, recipe, tools and install
+prefix identical. No exact cache hit; cold rebuild succeeded. Two
+separate environment keys now saved; requested one further selective
+Linux job rerun on the same run to check actual cross-run reuse without
+relaxing fingerprint. Attempt 3 not yet qualified.
+
+Added scripts/runtime_smoke.py, explicit Linux x86_64 trusted module
+execution against exact libobs version. Fresh directory, temporary
+home/config/cache/data/runtime, Xvfb subprocess, explicit optional
+dependency directories, no inherited loader overrides. Independently
+inspects copied archive + SHA256SUMS and compares complete report
+receipt before safe extraction. Opens actual packaged module, initializes,
+checks expected newly registered source IDs and shuts down. Records
+library and audit-engine digests, archive digest and declared run
+identity. No installation, no live OBS profile edits; not a security
+sandbox, rendering, frontend or comprehensive ABI certification.
+Final implementation actually passed:
+- Retro Effects hosted OBS32 archive against installed libobs 32.2.0,
+  expected obs_retro_effects_filter registered.
+- Framerot hosted OBS32 archive against same real libobs, expected
+  framerot_filter registered.
+- Retro Effects hosted OBS33 archive against earlier locally built
+  libobs 33.0.3 in /tmp/local-obs33-ffmpeg8.HDJQOx/sdk and explicit
+  ~/.local/opt/ffmpeg-8.1.3/lib; expected filter registered. This is
+  a local libobs SDK library, not an installed full OBS33 frontend.
+All three shut down cleanly. Receipts retained in corresponding capture
+directories runtime-obs32-receipt-v1 and runtime-obs33-receipt-v1.
+Negative actual OBS33 package test on installed libobs32 rejects exact
+version mismatch before module initialization, no success receipt.
+Three new boundary tests (receipt selection, exact version and extraction
+digest/layout), CI contract runner updated. Full 93-test suite passed
+before final additive receipt metadata; final code re-ran focused tests
+and all three actual package smoke checks successfully.
+No main publication, release, production pin or cache changes.
