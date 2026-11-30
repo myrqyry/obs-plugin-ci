@@ -62,6 +62,15 @@ enum Command {
         #[arg(long)]
         recipe: String,
     },
+    /// Preserve a corrupt source archive and free its cache slot (quiescent cache only).
+    SdkQuarantineSource {
+        #[arg(long)]
+        cache: PathBuf,
+        #[arg(long)]
+        obs_version: String,
+        #[arg(long)]
+        recipe: String,
+    },
     /// Fingerprint a Linux SDK environment and exact install workspace.
     SdkFingerprint {
         #[arg(long)]
@@ -185,6 +194,19 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
             println!(
                 "{}",
                 serde_json::to_string(&sdk::fetch_source(
+                    &sdk::plan(&obs_version, &recipe)?,
+                    &cache
+                )?)?
+            );
+        }
+        Command::SdkQuarantineSource {
+            cache,
+            obs_version,
+            recipe,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&sdk::quarantine_source(
                     &sdk::plan(&obs_version, &recipe)?,
                     &cache
                 )?)?

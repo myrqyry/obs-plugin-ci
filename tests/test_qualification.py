@@ -40,6 +40,52 @@ class Qualification(unittest.TestCase):
         self.assertFalse(any(r["emit_source"] for r in windows))
         self.assertNotEqual(run("plan", *args, "--targets", "unknown", check=False).returncode, 0)
 
+    def test_production_contract_collects_downloads_and_rejects_ambiguity(self):
+        target = TARGETS[(platform.system(), platform.machine().lower())]
+        with tempfile.TemporaryDirectory() as temp:
+            downloads = Path(temp) / "downloads"
+            # Produce the same archive/checksum layout as the production workflow,
+            # using a genuine native library (not an OBS runtime build).
+            plan = json.loads(run("plan", "--engine", ENGINE, "--targets", target).stdout)
+            for row in plan["include"]:
+                args = ["build", "--engine", ENGINE, "--work", downloads,
+                        "--target", target, "--obs-version", row["obs"]]
+                if row["emit_source"]:
+                    args.append("--emit-source")
+                run(*args)
+            for path in downloads.rglob("*-RECEIPT.json"):
+                path.unlink()
+            second = downloads / f"rust-fixture-{target}-obs33.0.3-test"
+            second.rename(second.with_name(second.name + "-attempt-2"))
+            command = [sys.executable, str(ROOT / "scripts/collect_caller.py"),
+                       "--engine", str(ENGINE), "--downloads", str(downloads),
+                       "--module", "fixture", "--package-name", "rust-fixture",
+                       "--minimum-tests", "1", "--target", target,
+                       "--caller-revision", "a" * 40, "--workflow-pin", "b" * 40]
+            if target == "linux-x86_64":
+                command.append("--source-package")
+            def collect():
+                return subprocess.run(command, capture_output=True, text=True)
+            result = collect()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            receipt = json.loads(result.stdout)
+            self.assertEqual(receipt["scope"], "downloaded-package-static-audit")
+            self.assertEqual(receipt["runtime_verified"], False)
+            self.assertEqual([row["artifact_attempt"] for row in receipt["modules"]], [1, 2])
+            self.assertEqual(receipt["source"] is not None, target == "linux-x86_64")
+            second.mkdir()
+            self.assertNotEqual(collect().returncode, 0)
+            second.rmdir()
+            if target == "linux-x86_64":
+                payload = downloads / "rust-fixture-source/PAYLOAD-SHA256SUMS"
+                original = payload.read_bytes()
+                payload.write_bytes(b"0" * 64 + original[64:])
+                self.assertNotEqual(collect().returncode, 0)
+                payload.write_bytes(original)
+            archive = next((downloads / f"rust-fixture-{target}-obs32.2.0-test").glob("rust-fixture-*"))
+            archive.write_bytes(archive.read_bytes() + b"tamper")
+            self.assertNotEqual(collect().returncode, 0)
+
     def test_local_fixture_round_trip_and_tamper_detection(self):
         target = TARGETS[(platform.system(), platform.machine().lower())]
         with tempfile.TemporaryDirectory() as temp:

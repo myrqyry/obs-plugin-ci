@@ -626,6 +626,43 @@ fn sdk_fetch_rejects_corrupt_existing_cache_without_replacing_it() {
     assert_eq!(fs::read(&archive).unwrap(), b"corrupt existing source");
 }
 
+#[test]
+fn sdk_quarantine_preserves_rejected_bytes_and_frees_cache_slot() {
+    let dir = tempdir().unwrap();
+    let folder = dir
+        .path()
+        .join("c333e4a7d5c4a94c7bb4833f046368e0ac5e981fb3964ca4981b23be1dfbda4a");
+    fs::create_dir(&folder).unwrap();
+    let archive = folder.join("obs-studio-32.2.0.tar.gz");
+    fs::write(&archive, b"corrupt existing source").unwrap();
+    let run = || {
+        cli()
+            .args([
+                "sdk-quarantine-source",
+                "--obs-version",
+                "32.2.0",
+                "--recipe",
+                "legacy-core",
+                "--cache",
+            ])
+            .arg(dir.path())
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let retained = std::path::PathBuf::from(receipt["quarantined"].as_str().unwrap());
+    assert_eq!(fs::read(&retained).unwrap(), b"corrupt existing source");
+    assert!(!archive.exists());
+    assert!(!run().status.success());
+    assert_eq!(fs::read(&retained).unwrap(), b"corrupt existing source");
+}
+
 #[cfg(unix)]
 #[test]
 fn sdk_fetch_refuses_symlinked_content_address_directory() {

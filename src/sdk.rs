@@ -122,6 +122,42 @@ fn checked(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct QuarantineReceipt {
+    quarantined: PathBuf,
+    expected_sha256: String,
+    observed_sha256: String,
+}
+
+/// Explicit recovery for a quiescent cache. Never removes verified bytes or follows links.
+pub fn quarantine_source(plan: &Plan, cache: &Path) -> Result<QuarantineReceipt> {
+    let folder = cache.join(plan.recipe.source_sha256);
+    if !fs::symlink_metadata(&folder)?.is_dir() {
+        return Err("Invalid SDK cache directory (expected a real directory)".into());
+    }
+    let archive = folder.join(format!("obs-studio-{}.tar.gz", plan.recipe.obs_version));
+    if !fs::symlink_metadata(&archive)?.is_file() {
+        return Err("OBS source archive must be a regular file".into());
+    }
+    let observed_sha256 = hash_file(&archive)?;
+    if observed_sha256 == plan.recipe.source_sha256 {
+        return Err("Verified source archive must not be quarantined".into());
+    }
+    let quarantine = tempfile::Builder::new()
+        .prefix("rejected-")
+        .tempdir_in(&folder)?;
+    let destination = quarantine
+        .path()
+        .join(archive.file_name().ok_or("Missing archive name")?);
+    fs::rename(&archive, &destination)?;
+    let _preserved = quarantine.keep();
+    Ok(QuarantineReceipt {
+        quarantined: destination,
+        expected_sha256: plan.recipe.source_sha256.into(),
+        observed_sha256,
+    })
+}
+
 // Only source archives are shared here. Built SDKs are host/toolchain-specific.
 pub fn fetch_source(plan: &Plan, cache: &Path) -> Result<SourceReceipt> {
     let folder = cache.join(plan.recipe.source_sha256);
@@ -171,6 +207,22 @@ pub fn fetch_source(plan: &Plan, cache: &Path) -> Result<SourceReceipt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quarantine_refuses_verified_archive() {
+        let mut plan = plan("32.2.0", "legacy-core").unwrap();
+        let bytes = b"fixture";
+        plan.recipe.source_sha256 =
+            Box::leak(format!("{:x}", Sha256::digest(bytes)).into_boxed_str());
+        let cache = tempfile::tempdir().unwrap();
+        let folder = cache.path().join(plan.recipe.source_sha256);
+        fs::create_dir(&folder).unwrap();
+        let archive = folder.join("obs-studio-32.2.0.tar.gz");
+        fs::write(&archive, bytes).unwrap();
+        assert!(quarantine_source(&plan, cache.path()).is_err());
+        assert_eq!(fs::read(&archive).unwrap(), bytes);
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+    }
 
     #[test]
     fn verifier_accepts_exact_bytes_only() {

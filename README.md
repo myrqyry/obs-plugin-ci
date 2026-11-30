@@ -47,6 +47,32 @@ build directories are uploaded. Artifact retention is 14 days, and
 artifacts are explicitly test packages, not release binaries. On a public
 caller repository, assume artifacts are externally downloadable.
 
+### Optional CI hardening
+
+All three additions are opt-in; the default matrix, driver, archive bytes,
+artifact names and upload contract stay unchanged:
+
+- `retry-safe-artifacts: true`: the first attempt uses the existing names;
+  rerun package/source artifact names get `-attempt-N` while archive filenames
+  and SHA256SUMS remain unchanged. Existing artifacts are never overwritten.
+  Consumers must explicitly select one artifact per leg; do not mix duplicates.
+  Engine bundle producer retries still require a fresh dispatch (fixed internal
+  names and partial reruns may reuse earlier successful jobs).
+- `workflow-audit: true` with a full `engine-revision` pin: audit all caller
+  workflow YAML during planning, before native jobs are allocated. The pinned
+  policy script checks parse coverage, duplicate keys, executable-job timeouts,
+  reusable-call boundaries and immutable action/workflow references; permissions
+  requiring review are reported rather than stripped. This is a narrow static
+  policy, not actionlint's full schema, security certification or OpenRewrite.
+  It uses pinned PyYAML in an isolated runner environment. It never rewrites YAML.
+- `verify-source-payload: true` with `source-package: true` and a full
+  `engine-revision` pin: cross-check the source payload manifest against the
+  verified Linux OBS 32.2.0 binary package before either upload. Caller-owned
+  license and payload policy remain authoritative; no ABI or runtime claim.
+
+Use a shared engine pin containing these scripts. No caller must adopt an
+unqualified shared revision.
+
 ## Caller-owned drivers and qualified platform subsets
 
 The default profile is `full` (eight target/version combinations).
@@ -267,6 +293,68 @@ linked libraries without executing code. The module inspection limit is
 establish runtime loadability, ABI compatibility, dependency resolution,
 signature validity or the actual OBS version used to build the binary.
 
+### Read-only audit and recovery tools
+
+Recover a known corrupt source archive without deleting it:
+
+    obs-ci sdk-quarantine-source --cache /path/to/source-cache --obs-version 32.2.0 --recipe legacy-core
+
+Stop other cache users first. The explicit command only moves an existing
+regular archive with a mismatching digest to a unique retained directory,
+prints its path and both hashes, and frees the original cache slot. It refuses
+verified bytes or symlinked cache entries. Then use the existing sdk-fetch
+or sdk-prepare path for a fresh, checksum-verified download. A fresh download
+digest mismatch remains an error; no automatic repair of arbitrary paths.
+This is distinct from the hosted installed-SDK cache restore/rebuild logic.
+
+After downloading the actual production-contract artifacts into one clean
+directory (one exact subdirectory per selected artifact), independently audit:
+
+    python3 scripts/collect_caller.py --engine target/release/obs-ci --downloads /path/to/downloads --module example --minimum-tests 10 --profile linux --caller-revision FULL_CALLER_SHA --workflow-pin FULL_WORKFLOW_SHA
+
+Add `--package-name`, `--source-package`, `--target`, `--obs-version`,
+`--run-id` or `--feature-variant` as appropriate. The script derives expected
+legs from the Rust planner, rejects missing/extra/ambiguous artifact sets,
+rechecks exact file membership, checksum, native format/architecture/exports,
+and cross-verifies source payloads against the actual Linux OBS32.2.0 binary.
+Its JSON output labels revision, pin, feature, run ID and attempt-name
+inferences as declarations, not independently authenticated provenance.
+Requested minimum tests are not observed test counts. Static audit does not
+prove hosted execution, ABI, runtime loading, dependency resolution or devices.
+Use a caller-selected subset only for explicitly scoped static audits.
+
+For a saved GitHub Actions run (including jobs and steps):
+
+    gh run view RUN_ID -R OWNER/REPO --json databaseId,headSha,status,conclusion,jobs > run.json
+    python3 scripts/run_report.py run.json
+
+Optional `--annotations annotations.json` accepts an object keyed by job ID
+with arrays of check-run annotation objects. Explicit budget evidence plus no
+started steps identifies infrastructure blocking; otherwise unstarted failures
+remain unknown. Failed-step categories identify the observed boundary, not
+the root cause. No API mutation, retries or qualification claim.
+
+For isolated real installer testing, snapshot the known old-owned tree and
+the expected-new tree mapped to the installer's destination layout, and
+snapshot the fixture destination before and after the actual installer
+runs. Include an unrelated user-preset sentinel in the before tree.
+
+    python3 scripts/verify_install_upgrade.py snapshot OLD_OWNED_TREE > old.json
+    python3 scripts/verify_install_upgrade.py snapshot EXPECTED_NEW_TREE > new.json
+    python3 scripts/verify_install_upgrade.py snapshot ISOLATED_DESTINATION > before.json
+    # Execute the documented real installer on the matching OS into the fixture.
+    python3 scripts/verify_install_upgrade.py snapshot ISOLATED_DESTINATION > after.json
+    python3 scripts/verify_install_upgrade.py verify --before before.json --old-owned old.json --expected-new new.json --after after.json
+
+For a rejected migration use `verify-rejected --before before.json --after after.json`
+to confirm no file-byte changes. The validator is read-only and refuses
+ambiguous ownership, unowned-path collisions, unexpected files, stale
+owned files and changed/missing user files. It does not execute an installer,
+verify empty directories/file modes, or cover deliberate relocation to a
+backup outside the destination. Those need caller-specific assertions.
+Do not point fixture snapshots at live user data or use them as deletion
+instructions.
+
 ### Synthetic qualification workflow
 
 The manually dispatched **Qualify Rust CI fixture** workflow
@@ -296,7 +384,7 @@ Local reproduction (Linux example):
 
 This is a synthetic fixture only: no OBS SDK, plugin registration,
 runtime module loading, ABI validation, external caller qualification or
-release publication. The existing production build.yml is unchanged.
+release publication. The fixture remains separate from the production build.yml.
 The engine is transferred through same-run GitHub artifacts named by
 the checkout SHA and platform. Each consumer validates exact bundle contents,
 revision, host target, Cargo.lock digest, Rust toolchain version, size and

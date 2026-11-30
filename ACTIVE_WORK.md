@@ -388,3 +388,55 @@ system package upgrades. This local path uses shell SDK preparation,
 not the Rust fingerprinted hosted cache.
 
 Aftermarket checkpoint 329df2e: independent clean local OBS33.0.3 / Qt6.4.2 / FFmpeg8.1.3 Release build passed all 49 CTests without skips and verified the four-file modern package, restart helper, archive checksum and ELF exports. The full OBS33 frontend was not installed or launched. Evidence: /tmp/aftermarket-local-obs33.gBeMkP/pilot.log.
+
+## 2026-11-30: audit-driven shared CI hardening
+
+Local candidate based on 539b814; preserve existing caller pins/defaults.
+Three opt-in production inputs: retry-safe-artifacts (package/source
+artifact names only, suffix on attempts >1), workflow-audit (pinned
+engine source and isolated PyYAML policy check before native matrix),
+verify-source-payload (pinned engine cross-verifies the Linux OBS32
+source manifest against binary before upload). Existing archive names,
+checksum format, engine artifact names, caller scripts and matrix
+unchanged. Full engine producer reruns still require fresh dispatch.
+Added explicit sdk-quarantine-source for a quiescent cache: preserves
+mismatched regular archive, refuses verified bytes/links, frees slot for
+fresh verified fetch; no automatic hosted bad-cache eviction.
+
+Standalone scripts: collect_caller.py derives the expected production
+artifact set from the Rust planner, rejects ambiguity/tampering,
+independently verifies native metadata and source/payload, and emits
+static-only JSON (declared revision/pin/run/variant, no claimed test
+execution or hosted provenance). audit_workflows.py checks parse
+coverage, duplicates, timeouts, immutable refs and permissions.
+run_report.py categorizes observed failed-step boundaries and explicit
+budget blocks without guessing causes. verify_install_upgrade.py
+compares isolated old-owned/new/before/after file hashes, requires a
+user sentinel, refuses ambiguous ownership and detects stale/missing/
+modified files. It does not execute installers or cover backup relocation.
+
+Verification: pinned Rust 1.93.1 restored locally (default stable left
+unchanged); 22 Rust tests, 23 workflow, 5 static audit, 2 installer,
+1 run-report, 3 parity, 3 qualification, 3 engine bundle and 7 native
+caller tests passed (69 total; final audit/report changes retested).
+Pinned fmt/Clippy/debug build and git diff checks passed. actionlint
+1.7.11 reports the unchanged macos-26-intel label as unknown; only
+that known label warning excluded for a second successful lint, shell
+and pyflakes integrations disabled. Actual source gate shell command
+accepted real compiled synthetic package and rejected altered payload.
+Static collector audited the existing local Aftermarket 329df2e OBS33
+Qt6.4.2/FFmpeg8.1.3 archive (4 files, ELF x86_64, required exports,
+SHA256 e35bd686d6ed1d0755c512337368fe8eaf05b6cdaf0ef094b0cdd3c90ab4b3e7).
+Real HyperShader installer used existing OBS32 archive in private temp
+destination: same-layout reinstall preserved all 139 owned files and
+one sentinel, modern-layout-only fixture over stale legacy rejected
+with entire destination file snapshot unchanged. This is not OBS33 ABI
+or successful legacy-to-modern migration proof. Real Aftermarket run
+46110039221 report correctly identified three failed caller-build-test
+steps, not their underlying causes. No live installs changed.
+
+Remaining: hosted self-CI and opt-in caller pilot; engine-producer
+retry transport across partial reruns, hosted immutable bad-cache key
+eviction/recovery policy, automatic hosted downloaded-artifact collector
+job and dashboard integration, real target OS installer/runtime and
+feature verification. No caller migration, push or release.

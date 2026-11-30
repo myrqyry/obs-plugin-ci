@@ -44,6 +44,18 @@ on:
         description: Upload audited packages (false retains verification without distribution)
         type: boolean
         default: true
+      workflow-audit:
+        description: Run pinned shared static workflow policy audit before native builds
+        type: boolean
+        default: false
+      verify-source-payload:
+        description: Cross-verify source manifest against the built binary using pinned engine
+        type: boolean
+        default: false
+      retry-safe-artifacts:
+        description: Suffix test package artifact names on reruns; archive names stay stable
+        type: boolean
+        default: false
       minimum-tests:
         description: Minimum Linux regression test count
         required: true
@@ -72,6 +84,8 @@ jobs:
           MINIMUM_TESTS: ${{ inputs.minimum-tests }}
           ENGINE_REVISION: ${{ inputs.engine-revision }}
           LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache }}
+          WORKFLOW_AUDIT: ${{ inputs.workflow-audit }}
+          VERIFY_SOURCE_PAYLOAD: ${{ inputs.verify-source-payload }}
         run: |
           python3 - <<'PYTHON'
           import json, os, re
@@ -91,6 +105,13 @@ jobs:
           cache = os.environ.get("LINUX_SDK_CACHE", "false")
           if cache not in ("true", "false") or (cache == "true" and not engine):
               raise SystemExit("Linux SDK caching requires a pinned shared engine")
+          audit, payload = (os.environ.get(k, "false") for k in ("WORKFLOW_AUDIT", "VERIFY_SOURCE_PAYLOAD"))
+          if audit not in ("true", "false") or payload not in ("true", "false"):
+              raise SystemExit("Invalid verification option")
+          if audit == "true" and not engine:
+              raise SystemExit("Workflow audit requires a pinned shared engine")
+          if payload == "true" and (not engine or source != "true"):
+              raise SystemExit("Source payload verification requires a pinned engine and source package")
           rows = [
               {'target': 'linux-x86_64', 'label': 'Linux x86_64', 'runner': 'ubuntu-24.04', 'obs': '32.2.0', 'extension': 'tar.gz'},
               {'target': 'windows-x64', 'label': 'Windows x64', 'runner': 'windows-2025-vs2026', 'obs': '32.2.0', 'extension': 'zip'},
@@ -159,6 +180,28 @@ jobs:
                   raise SystemExit("Submodules not initialized at their pinned revisions")
           print("Caller checkout preflight passed")
           PYTHON
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.workflow-audit
+        with:
+          python-version: "3.11"
+      - name: Audit caller workflows
+        if: inputs.workflow-audit
+        shell: bash
+        env:
+          ENGINE_REVISION: ${{ inputs.engine-revision }}
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/obs-ci-workflow-audit"
+          test ! -e "$engine"
+          git init -q "$engine"
+          git -C "$engine" fetch --depth=1 https://github.com/myrqyry/obs-plugin-ci.git "$ENGINE_REVISION"
+          git -C "$engine" checkout --detach FETCH_HEAD
+          test "$(git -C "$engine" rev-parse HEAD)" = "$ENGINE_REVISION"
+          python -m venv "$RUNNER_TEMP/obs-ci-audit-venv"
+          python="$RUNNER_TEMP/obs-ci-audit-venv/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.1
+          "$python" "$engine/scripts/audit_workflows.py" "$GITHUB_WORKSPACE/.github/workflows"
 
   engines:
     needs: plan
@@ -504,11 +547,18 @@ jobs:
                   raise SystemExit("Duplicate payload checksum path")
               seen.add(name)
           PYTHON
+      - name: Cross-verify source payload
+        if: inputs.verify-source-payload && matrix.target == 'linux-x86_64' && matrix.obs == '32.2.0'
+        shell: bash
+        run: |
+          "$OBS_CI_ENGINE_ROOT/target/release/obs-ci" audit-source \
+            "$RUNNER_TEMP/plugin-ci-source/$PUBLIC_NAME-source.tar.gz" \
+            --binary "$RUNNER_TEMP/plugin-ci/$PUBLIC_ARCHIVE"
       - name: Upload verified test package
         if: inputs.upload-artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ inputs.package-name || inputs.module }}-${{ matrix.target }}-obs${{ matrix.obs }}-test
+          name: ${{ inputs.package-name || inputs.module }}-${{ matrix.target }}-obs${{ matrix.obs }}-test${{ inputs.retry-safe-artifacts && github.run_attempt > 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: |
             ${{ runner.temp }}/plugin-ci/${{ env.PUBLIC_ARCHIVE }}
             ${{ runner.temp }}/plugin-ci/SHA256SUMS
@@ -520,7 +570,7 @@ jobs:
         if: inputs.upload-artifacts && inputs.source-package && matrix.target == 'linux-x86_64' && matrix.obs == '32.2.0'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ inputs.package-name || inputs.module }}-source
+          name: ${{ inputs.package-name || inputs.module }}-source${{ inputs.retry-safe-artifacts && github.run_attempt > 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: |
             ${{ runner.temp }}/plugin-ci-source/${{ env.PUBLIC_NAME }}-source.tar.gz
             ${{ runner.temp }}/plugin-ci-source/SHA256SUMS

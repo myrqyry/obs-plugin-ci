@@ -33,7 +33,12 @@ jobs:
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.1
       - name: Exercise workflow contracts
         shell: bash
-        run: python tests/test_workflow.py
+        run: |
+          python scripts/audit_workflows.py .github/workflows
+          python tests/test_workflow_audit.py
+          python tests/test_install_upgrade.py
+          python tests/test_run_report.py
+          python tests/test_workflow.py
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup toolchain install 1.93.1 --profile minimal --component rustfmt --component clippy

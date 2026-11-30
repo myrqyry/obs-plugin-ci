@@ -269,6 +269,51 @@ class Contract(unittest.TestCase):
         self.assertIn("matrix.target", upload["with"]["name"])
         self.assertIn("matrix.obs", upload["with"]["name"])
 
+    def test_opt_in_static_and_source_gates_require_verified_engine(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["workflow-audit"]["default"], "false")
+        self.assertEqual(inputs["verify-source-payload"]["default"], "false")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("linux", "caller", WORKFLOW_AUDIT="true"))
+        self.assertIsNotNone(self.plan("linux", "caller", ENGINE_REVISION=pin, WORKFLOW_AUDIT="true"))
+        self.assertIsNone(self.plan("linux", "caller", "true", VERIFY_SOURCE_PAYLOAD="true"))
+        self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION=pin, VERIFY_SOURCE_PAYLOAD="true"))
+        self.assertIsNotNone(self.plan("linux", "caller", "true", ENGINE_REVISION=pin, VERIFY_SOURCE_PAYLOAD="true"))
+        preflight = self.workflow["jobs"]["plan"]["steps"]
+        audit = next(s for s in preflight if s.get("name") == "Audit caller workflows")
+        self.assertEqual(audit["if"], "inputs.workflow-audit")
+        self.assertIn("audit_workflows.py", audit["run"])
+        self.assertIn("rev-parse HEAD", audit["run"])
+        names = [s.get("name") for s in self.steps]
+        self.assertLess(names.index("Verify source package"), names.index("Cross-verify source payload"))
+        self.assertLess(names.index("Cross-verify source payload"), names.index("Upload verified test package"))
+        gate = self.steps[names.index("Cross-verify source payload")]
+        self.assertIn("inputs.verify-source-payload", gate["if"])
+        self.assertIn("--binary", gate["run"])
+
+    def test_retry_opt_in_preserves_original_package_names_and_archive_paths(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["retry-safe-artifacts"]["default"], "false")
+        steps = {s.get("name"): s for s in self.steps}
+        for name in ("Upload verified test package", "Upload verified source package"):
+            upload = steps[name]["with"]
+            self.assertIn("inputs.retry-safe-artifacts", upload["name"])
+            self.assertIn("github.run_attempt", upload["name"])
+            self.assertNotIn("github.run_attempt", upload["path"])
+            self.assertNotIn("overwrite", upload)
+        self.assertIn("github.run_attempt > 1", steps["Upload verified test package"]["with"]["name"])
+
+    def test_executable_jobs_have_bounded_timeouts(self):
+        for path in WORKFLOW.parent.glob("*.yml"):
+            workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+            for name, job in workflow["jobs"].items():
+                with self.subTest(workflow=path.name, job=name):
+                    if "uses" in job:
+                        self.assertNotIn("timeout-minutes", job)
+                    else:
+                        self.assertGreater(int(job["timeout-minutes"]), 0)
+                        self.assertLessEqual(int(job["timeout-minutes"]), 60)
+
     def test_no_upload_keeps_verification(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]
         self.assertEqual(inputs["upload-artifacts"]["default"], "true")
