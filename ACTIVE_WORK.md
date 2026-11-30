@@ -682,3 +682,29 @@ Full matrix run 46403115189 failed before plugin jobs: Apple Silicon
 engine cancelled with GitHub check annotations "The job was not acquired
 by Runner of type hosted even after multiple attempts" and explicit
 macOS arm64 capacity constraints. Other three engine jobs succeeded.
+
+## 2026-11-30: repaired SDK cache probe qualified, explicit platform subsets
+
+Run 46429062476 attempt 1 at 7814b8b succeeded on GitHub-hosted Linux.
+Logs prove actual isolated primary save/hit, quarantine of the rejected
+bytes, pinned-source SDK rebuild (recovered=true), separate repair save/hit,
+and receipt-verified reuse (recovered=false). Probe checked the original
+sentinel, exact rebuilt receipt bytes, parsed receipt equality and absence
+of the invalid sentinel from the repaired SDK. This is same-run,
+same-environment cache transport/recovery, not cross-run reuse or runtime
+qualification. Raw log and run metadata retained under
+~/loam/.cache/obs-ci-observations/obs-plugin-ci/46429062476/attempt-1/.
+No production cache namespace changed.
+
+Because full matrix 46403115189 was blocked by Apple Silicon runner
+capacity, added opt-in targets and obs-versions filters to pinned caller
+workflows. Default full profile unchanged. Validated intersection, exact
+identifiers, no duplicates, no empty matrix; collector requires a Linux
+target and source-package requires Linux OBS32. Collector passes the
+explicit selection to independent Rust plan and records it, rejects drift.
+Tests replay collector workflow on real native fixture with explicit
+subset, compare independent planner and workflow output (including engine
+hosts), reject invalid selections and preserve legacy contract.
+Full regression suite now 90 local tests (22 Rust, 68 Python), pinned
+fmt/Clippy/build, static audit and diff checks passed. Actionlint passed
+with prior macos-26-intel label exception (shell/pyflakes off).

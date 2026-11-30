@@ -65,6 +65,46 @@ class Parity(unittest.TestCase):
                             selected = selected or row["emit_source"]
                         self.assertEqual(expected, json.loads(rust.stdout))
 
+    def test_filtered_planner_matches_rust(self):
+        step = WORKFLOW["jobs"]["plan"]["steps"][0]
+        cases = [
+            ("full", "linux-x86_64,windows-x64,macos-x86_64", "", False),
+            ("full", "windows-x64,macos-arm64", "33.0.3", False),
+            ("full", "linux-x86_64,macos-x86_64", "32.2.0", True),
+            ("linux", "", "33.0.3", False),
+            ("linux-obs32", "linux-x86_64", "33.0.3", False),
+            ("full", "linux-x86_64,linux-x86_64", "", False),
+            ("full", "windows-x64,", "", False),
+            ("full", "", "32.2.0,33.0.3", True),
+        ]
+        for profile, targets, versions, source in cases:
+            with self.subTest(profile=profile, targets=targets, versions=versions, source=source):
+                with tempfile.TemporaryDirectory() as temp:
+                    output = Path(temp) / "output"
+                    env = {**os.environ, "PROFILE": profile, "DRIVER": "caller",
+                           "SOURCE_PACKAGE": str(source).lower(), "MODULE": "example",
+                           "PUBLIC_NAME": "example", "MINIMUM_TESTS": "1",
+                           "ENGINE_REVISION": "a" * 40, "TARGETS": targets,
+                           "OBS_VERSIONS": versions, "GITHUB_OUTPUT": str(output)}
+                    py = python_step(step, env)
+                    args = [str(EXE), "plan", "--module", "example",
+                            "--minimum-tests", "1", "--profile", profile, "--driver", "caller"]
+                    if targets:
+                        args += ["--targets", targets]
+                    if versions:
+                        args += ["--obs-versions", versions]
+                    if source:
+                        args.append("--source-package")
+                    rust = subprocess.run(args, capture_output=True)
+                    self.assertEqual(py.returncode == 0, rust.returncode == 0, rust.stderr)
+                    if py.returncode == 0:
+                        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                        rows = json.loads(rust.stdout)["include"]
+                        expected = [{k: v for k, v in r.items() if k != "emit_source"} for r in rows]
+                        self.assertEqual(json.loads(values["matrix"])["include"], expected)
+                        self.assertEqual({r["target"] for r in json.loads(values["engines"])["include"]},
+                                         {r["target"] for r in expected})
+
     def test_binary_archive_gates(self):
         step = next(s for s in WORKFLOW["jobs"]["build"]["steps"]
                     if s.get("name") == "Verify artifact handoff")

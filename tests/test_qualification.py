@@ -189,7 +189,7 @@ class Qualification(unittest.TestCase):
             for row in matrix["include"]:
                 row.pop("emit_source")
             engine_base = f"obs-ci-engine-fixture-rust-fixture-{revision}-linux-x86_64"
-            for mode in ("success", "singleton", "matrix-drift", "tampered"):
+            for mode in ("success", "singleton", "subset", "matrix-drift", "tampered"):
                 with self.subTest(mode=mode):
                     work = root / mode
                     work.mkdir()
@@ -206,7 +206,9 @@ class Qualification(unittest.TestCase):
                         archive.write_bytes(archive.read_bytes() + b"tampered")
                     summary = work / "summary"
                     env = {**os.environ, "RUNNER_TEMP": str(work), "ENGINE_REVISION": revision,
-                           "MODULE": "fixture", "PUBLIC_NAME": "rust-fixture", "PROFILE": "linux-obs32",
+                           "MODULE": "fixture", "PUBLIC_NAME": "rust-fixture", "PROFILE": "full" if mode == "subset" else "linux-obs32",
+                           "TARGETS": "linux-x86_64" if mode == "subset" else "",
+                           "OBS_VERSIONS": "32.2.0" if mode == "subset" else "",
                            "MINIMUM_TESTS": "1", "SOURCE_PACKAGE": "false" if mode == "singleton" else "true",
                            "RETRY_ENGINE": "true", "ENGINE_ARTIFACT_BASE": engine_base,
                            "PLANNED_MATRIX": json.dumps({"include": []} if mode == "matrix-drift" else matrix),
@@ -230,6 +232,9 @@ class Qualification(unittest.TestCase):
                         self.assertFalse(receipt["runtime_verified"])
                         self.assertFalse(receipt["test_execution_verified"])
                         self.assertTrue(summary.exists())
+                        if mode == "subset":
+                            self.assertEqual(receipt["selection"], {"profile": "full", "targets": ["linux-x86_64"],
+                                                                    "obs_versions": ["32.2.0"]})
                         if mode == "singleton":
                             self.assertIsNone(receipt["modules"][0]["artifact_attempt"])
                             self.assertIsNone(receipt["source"])

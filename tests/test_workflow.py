@@ -330,6 +330,27 @@ class Contract(unittest.TestCase):
                          ["${{ runner.temp }}/caller-work/obs/sdk",
                           "${{ runner.temp }}/caller-work/obs/SDK-RECEIPT.json"])
 
+    def test_explicit_matrix_filters_preserve_scope_and_fail_closed(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["targets"]["default"], "")
+        self.assertEqual(inputs["obs-versions"]["default"], "")
+        pin = "a" * 40
+        opts = {"ENGINE_REVISION": pin, "COLLECT_QUALIFICATION": "true"}
+        selected = self.plan("full", "caller", TARGETS="linux-x86_64,windows-x64,macos-x86_64", **opts)
+        self.assertEqual(len(selected), 6)
+        self.assertEqual({r["target"] for r in selected}, {"linux-x86_64", "windows-x64", "macos-x86_64"})
+        selected = self.plan("full", "caller", TARGETS="linux-x86_64", OBS_VERSIONS="33.0.3", **opts)
+        self.assertEqual([(r["target"], r["obs"]) for r in selected], [("linux-x86_64", "33.0.3")])
+        for extra in ({"TARGETS": "windows-x64"}, {"TARGETS": "linux-x86_64,linux-x86_64"},
+                      {"TARGETS": "unknown"}, {"TARGETS": "linux-x86_64,"},
+                      {"OBS_VERSIONS": "33.0.3,33.0.3"}, {"OBS_VERSIONS": "bad"}):
+            self.assertIsNone(self.plan("full", "caller", **opts, **extra))
+        self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION=pin, TARGETS="windows-x64"))
+        self.assertIsNone(self.plan("full", "caller", "true", OBS_VERSIONS="33.0.3", **opts))
+        self.assertIsNone(self.plan("full", "native", TARGETS="linux-x86_64"))
+        self.assertIsNone(self.plan("full", "caller", TARGETS="linux-x86_64"))
+        self.assertEqual(len(self.plan("full", "caller", ENGINE_REVISION=pin, TARGETS="windows-x64")), 2)
+
     def test_all_eight_distinct_platform_version_pairs(self):
         rows = self.plan("full")
         self.assertEqual({(r["target"], r["obs"]) for r in rows},

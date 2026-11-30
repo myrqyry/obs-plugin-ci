@@ -16,6 +16,14 @@ on:
         description: Matrix (full, linux, or linux-obs32)
         type: string
         default: full
+      targets:
+        description: Optional comma-separated target subset of the selected profile (pinned caller only)
+        type: string
+        default: ""
+      obs-versions:
+        description: Optional comma-separated OBS version subset of the selected profile (pinned caller only)
+        type: string
+        default: ""
       driver:
         description: Native default or caller-owned verification adapter
         type: string
@@ -94,6 +102,8 @@ jobs:
         shell: bash
         env:
           PROFILE: ${{ inputs.profile }}
+          TARGETS: ${{ inputs.targets }}
+          OBS_VERSIONS: ${{ inputs.obs-versions }}
           DRIVER: ${{ inputs.driver }}
           SOURCE_PACKAGE: ${{ inputs.source-package }}
           MODULE: ${{ inputs.module }}
@@ -165,6 +175,24 @@ jobs:
               rows = [r for r in rows if r["target"] == "linux-x86_64"]
           if profile == "linux-obs32":
               rows = [r for r in rows if r["target"] == "linux-x86_64" and r["obs"] == "32.2.0"]
+          def subset(key, allowed):
+              raw = os.environ.get(key, "")
+              values = raw.split(",") if raw else []
+              if len(set(values)) != len(values) or any(v not in allowed for v in values):
+                  raise SystemExit(f"Invalid or duplicate {key} selector")
+              return values
+          targets = subset("TARGETS", {"linux-x86_64", "windows-x64", "macos-arm64", "macos-x86_64"})
+          versions = subset("OBS_VERSIONS", {"32.2.0", "33.0.3"})
+          if (targets or versions) and not engine:
+              raise SystemExit("Matrix filters require a pinned caller engine")
+          rows = [r for r in rows if (not targets or r["target"] in targets)
+                  and (not versions or r["obs"] in versions)]
+          if not rows:
+              raise SystemExit("Matrix selection is empty")
+          if source == "true" and not any(r["target"] == "linux-x86_64" and r["obs"] == "32.2.0" for r in rows):
+              raise SystemExit("Source package requires the Linux OBS32.2.0 host")
+          if collect == "true" and not any(r["target"] == "linux-x86_64" for r in rows):
+              raise SystemExit("Automatic qualification requires a Linux target for its shared engine")
           hosts = {}
           if engine:
               for row in rows:
@@ -708,6 +736,8 @@ jobs:
       MODULE: ${{ inputs.module }}
       PUBLIC_NAME: ${{ inputs.package-name || inputs.module }}
       PROFILE: ${{ inputs.profile }}
+      TARGETS: ${{ inputs.targets }}
+      OBS_VERSIONS: ${{ inputs.obs-versions }}
       MINIMUM_TESTS: ${{ inputs.minimum-tests }}
       SOURCE_PACKAGE: ${{ inputs.source-package }}
       RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
@@ -757,6 +787,15 @@ jobs:
           fi
           source_args=()
           if [[ "$SOURCE_PACKAGE" == true ]]; then source_args+=(--source-package); fi
+          selection_args=()
+          if [[ -n "${TARGETS:-}" ]]; then
+            IFS=, read -ra targets <<< "$TARGETS"
+            for target in "${targets[@]}"; do selection_args+=(--target "$target"); done
+          fi
+          if [[ -n "${OBS_VERSIONS:-}" ]]; then
+            IFS=, read -ra versions <<< "$OBS_VERSIONS"
+            for version in "${versions[@]}"; do selection_args+=(--obs-version "$version"); done
+          fi
           report="$RUNNER_TEMP/qualification-report"
           mkdir "$report"
           python scripts/collect_caller.py --engine "$executable" \
@@ -764,7 +803,7 @@ jobs:
             --package-name "$PUBLIC_NAME" --profile "$PROFILE" --minimum-tests "$MINIMUM_TESTS" \
             --caller-repository "$GITHUB_REPOSITORY" --caller-revision "$GITHUB_SHA" --engine-pin "$ENGINE_REVISION" \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --select-latest \
-            --planned-matrix-json "$PLANNED_MATRIX" "${source_args[@]}" > "$report/.qualification.tmp"
+            --planned-matrix-json "$PLANNED_MATRIX" "${source_args[@]}" "${selection_args[@]}" > "$report/.qualification.tmp"
           mv "$report/.qualification.tmp" "$report/qualification.json"
           printf '### Independent static package qualification\n\nAll selected packages passed checksum, native metadata and applicable source-payload verification. This is not OBS runtime or ABI qualification.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload caller qualification report

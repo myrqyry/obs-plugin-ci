@@ -113,6 +113,19 @@ The default profile is `full` (eight target/version combinations).
 `profile: linux-obs32` selects only the established Ubuntu 24.04 / OBS 32.2.0
 target; `profile: linux` selects both Linux SDK versions without allocating unqualified Windows/macOS runners. Unsupported profiles and invalid module/package identifiers or Linux test floors
 fail at planning before native runners are allocated.
+Pinned caller workflows can also set `targets` and `obs-versions` as
+comma-separated subsets of the profile. Empty selectors retain the
+profile defaults. For example, a qualification run excluding an
+unavailable Apple Silicon runner uses:
+
+    profile: full
+    targets: linux-x86_64,windows-x64,macos-x86_64
+
+The collector independently plans precisely this subset and records both
+selectors in its receipt. It requires a Linux target to reuse its Linux
+engine; source-package upload additionally requires Linux OBS 32.2.0.
+Invalid/duplicate selectors and an empty intersection fail during planning.
+A subset receipt is not evidence for omitted platforms or OBS versions.
 Before allocating native runners, the planning job now checks the caller
 checkout for the selected driver's required scripts. Set
 `checkout-submodules: true` to recursively check out pinned public Git
@@ -422,6 +435,9 @@ in that namespace, restores it through the pinned cache action, invokes
 the real shared Linux SDK recovery path, checks preserved quarantine
 bytes, saves the verified rebuild in the separate repair slot, then
 restores and re-verifies that repair at the original install prefix.
+Freshly built SDK files and directories have group/other write bits removed before sealing,
+so ordinary cache extraction does not alter the exact receipt. Restored
+SDK entries are never chmod-normalized or silently accepted.
 No production cache namespace is written or deleted. A successful probe
 establishes cache transport and actual SDK recovery on one runner, not
 cross-run environment equivalence, native plugin loading or ABI.
