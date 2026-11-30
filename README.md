@@ -380,6 +380,32 @@ started steps identifies infrastructure blocking; otherwise unstarted failures
 remain unknown. Failed-step categories identify the observed boundary, not
 the root cause. No API mutation, retries or qualification claim.
 
+### Export CI evidence into the Loam workbench
+
+The optional read-only exporter supports the existing Loam Active Work HTML
+workspace's schemaVersion 1 JSON merge. Capture the exact attempt (do not
+use an older qualification report for a newer attempt):
+
+    gh run view RUN_ID -R OWNER/REPO --attempt N --json attempt,databaseId,headSha,headBranch,status,conclusion,jobs,url,createdAt,updatedAt > run.json
+    gh run download RUN_ID -R OWNER/REPO --name obs-ci-qualification-MODULE-PUBLIC-attempt-N --dir downloaded-report
+    python3 scripts/dashboard_export.py run.json --qualification downloaded-report/qualification.json > loam-ci-import.json
+
+Open the existing dashboard's Import workspace dialog and merge the JSON;
+use its explicit replace option only when deliberately refreshing the same
+record. Stable IDs are scoped by repository, run ID and attempt. The
+default merge preserves local edits and prevents duplicate imports. If the
+project directory differs from the repository basename, pass
+`--project LOAM_PROJECT`. Omit `--qualification` for pending or failed
+attempts, or successful runs without a collector report. The exporter
+cross-checks report identity, nonempty module receipts and successful
+collector/upload steps, but does not independently authenticate the source
+JSON or re-audit package bytes. A Verified work record with Partial
+verification means only the recorded static slice. The original JSON
+evidence is retained in the source fields; no runtime, ABI or actual test
+execution attestation is inferred. No network calls, live dashboard
+storage mutation, automatic publication or dependency on a dashboard
+server.
+
 For isolated real installer testing, snapshot the known old-owned tree and
 the expected-new tree mapped to the installer's destination layout, and
 snapshot the fixture destination before and after the actual installer

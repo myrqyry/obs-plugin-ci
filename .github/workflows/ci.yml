@@ -38,6 +38,7 @@ jobs:
           python tests/test_workflow_audit.py
           python tests/test_install_upgrade.py
           python tests/test_run_report.py
+          python tests/test_dashboard_export.py
           python tests/test_workflow.py
       - name: Install pinned Rust toolchain
         shell: bash

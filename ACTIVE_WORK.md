@@ -521,3 +521,58 @@ Source/binary attempt mismatch rejected and matching source payload passed.
 No new hosted run or caller migration. Next: pilot hosted collector and
 partial rerun behavior; dashboard ingestion and real target runtime/feature
 qualification remain. No push or release.
+
+## 2026-11-30: hosted collector pilot and Loam workspace export
+
+Remote qualification candidate 4c3828f51557bf8088de67bf5e2a447d2d101ec1
+pushed ONLY to obs-plugin-ci ci/qualification-collector-pilot. Retro Effects
+separate worktree ~/loam/.worktrees/obs-retro-effects-qualification-pilot
+created from previously green 1984a2f; workflow-only commit
+57e51717c338720c0c59187a92f4598953152e2d pushed to the caller's same-named
+pilot branch. Neither main branch changed. Caller selected linux-obs32,
+25 required CTests, same build/stage hooks, retry-safe packages/engine,
+SDK cache and recovery, collector enabled; source-package false.
+Whole-repository workflow-audit not enabled (unrelated inherited upstream
+workflows still have mutable tags). No releases, PRs or live installs.
+
+Actual GitHub run https://github.com/myrqyry/obs-retro-effects/actions/runs/46392759118:
+- Attempt 1 succeeded: plan, engine, Linux OBS32 build and collector.
+  Logs observed two cache misses, pinned SDK build, verified 25/25 CTest
+  cases, 36 installed assets. Downloaded report and package; independent
+  local Rust inspect-module reproduced exact hosted receipt (ELF x86_64,
+  required exports, 38 regular files, 462864 archive bytes, SHA256
+  86853b4c2fe82f4cfb17a6ea3350b3cfbf8beb82a496bd366bb6f588419aabe0).
+- Attempt 2 explicitly reran only collector job 141760864555. Run
+  completed successfully. Original plan/engine/build timestamps unchanged;
+  only collector executed again (09:45:31–09:45:49 UTC).
+  Separate immutable attempt-1 and attempt-2 reports downloaded, with
+  identical module receipts and distinct declared run attempts. Artifact
+  inventory confirmed one original binary, one engine, two report artifacts.
+  Singleton package name/attempt unknown in receipt as intended.
+  This proves actual hosted single-target collector and partial reuse,
+  not multiple producer-attempt selection or hosted rejected-cache recovery.
+  OBS module runtime/ABI, OBS33, Windows/macOS, and source package hosted
+  qualification remain separate; prior tests not silently generalized.
+
+Read-only local evidence retained at
+~/loam/.cache/obs-ci-observations/obs-retro-effects/46392759118/attempt-{1,2}/
+(run.json, report/qualification.json, loam-ci-import.json; attempt-1 also
+downloaded package). New dashboard_export.py emits existing Loam Active Work
+workspace schemaVersion 1 mergeable records, preserving source fields,
+stable repo/run/attempt IDs, identity checks and explicit scope. The
+original dashboard HTML recovered from file library was inspected; its
+actual validator and merge functions accepted both live exports, preserved
+an unrelated local record and deduplicated re-import. No live browser
+storage changes, no automatic sync. Actual gh --attempt URL includes
+/attempts/N, now accepted only if it matches declared attempt. Tests added
+to contract workflow. Latest import available at attempt-2/loam-ci-import.json.
+Final local validation: pinned Rust 1.93.1 fmt/test/Clippy/build; 22 Rust,
+5 static audit, 2 installer, 1 run-report, 5 dashboard, 27 workflow,
+3 parity, 6 qualification, 5 engine transport, 7 native caller tests
+(83 total) passed. Static audit and diff check clean. Actionlint 1.7.11
+passed with existing macos-26-intel label warning excluded, shell and
+pyflakes integrations disabled. Dashboard exporter remains a local
+checkpoint; hosted pilot pins 4c3828f, not this later documentation/export
+commit. Next: broader hosted matrix, named multiple producer attempts,
+actual rejected cache repair and runtime/ABI qualifications before
+general caller rollout.
