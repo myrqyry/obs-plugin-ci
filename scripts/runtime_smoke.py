@@ -39,7 +39,7 @@ def parse_expected(report, module, version):
     return entries[0]
 
 
-def extract_verified(archive, receipt, stage, module, version):
+def extract_verified(archive, receipt, stage, module, version, *, preserve_file_modes=False):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", module):
         raise ValueError("Invalid module name")
     if version not in ("32.2.0", "33.0.3"):
@@ -66,6 +66,11 @@ def extract_verified(archive, receipt, stage, module, version):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with package.extractfile(info) as src, path.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
+                if preserve_file_modes:
+                    mode = info.mode & 0o777
+                    if not mode & 0o400:
+                        raise ValueError("Package file must be owner-readable")
+                    path.chmod(mode)
     binary = stage / expected
     if not binary.is_file():
         raise ValueError("Missing packaged module")

@@ -844,3 +844,38 @@ in fixtures/qt-sanitizer-probe; no suppressions or production changes.
 Evidence /tmp/obs-sanitizer.ve73wJ/thread-media.log and qt-only.log.
 ASan/UBSan and TSan results are not interchangeable. Next: qualify
 against pinned newer Qt/dependency environment before broad TSan gating.
+
+## 2026-11-30 — Managed Linux package installer
+
+Added scripts/install_package.py, default plan and explicit apply/rollback
+for trusted x86_64 OBS32.2.0/33.0.3 packages. Reuses obs-ci inspect-module
+and payload-manifest, runtime_smoke.extract_verified (optional ordinary
+file mode preservation), and verify_install_upgrade byte validation.
+Explicit existing plugin root and stopped-profile confirmation, cooperative
+lock, best-effort mapped-inode detection; no inference of old ownership.
+Atomic Linux no-replace/exchange, retain complete old tree outside search
+root, rollback rebuilds owned files while preserving current unowned
+presets. Reject corrupt/mismatched package, modified owned paths, stale
+unmanaged module, unowned collisions and symlink/hardlink tree entries.
+Trusted quiescent filesystem required; not crash/power-loss durability,
+untrusted archive authenticity, or live OBS compatibility certification.
+
+6/6 managed-install tests passed (real packed synthetic ELF, migration,
+rollback preserving post-upgrade edit, corruption/collision, mapped
+binary, injected exchange failure and corrupt backup). Existing runtime
+boundary 3/3 and installer verifier 2/2 passed; static workflow audit
+clean. Linux self-CI test added, not yet hosted.
+Actual all-feature generated starter (c649be4) built against local
+32.2.0 and 33.0.3 SDKs. Separate isolated install root:
+  /tmp/obs-managed-real.PuNTUJ
+Install 32, upgrade 33, rollback 32 each loaded actual installed
+module, gain, solid-source and dim pixel tests passed, unloaded.
+User sentinel preserved even after editing following upgrade;
+stale owned binary and resource removed both directions.
+Actual archives SHA-256:
+  de93792c4c20d824a9d62d9f46e4ffa1e65417faed44e3d45b39c58e09151fa9
+  efd0a86830e611ddee2d709a17b9aaed0fe1005cfac1709d8730ca7723232f2a
+Receipts install32.json, upgrade33.json, rollback32.json and corresponding
+runtime logs in that directory. Dock code linked but no desktop frontend
+exercise in this installer test. No live install, hosted dispatch, push,
+or caller pin changes. Windows/macOS installer execution unqualified.

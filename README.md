@@ -551,6 +551,57 @@ backup outside the destination. Those need caller-specific assertions.
 Do not point fixture snapshots at live user data or use them as deletion
 instructions.
 
+### Managed Linux package deployment (local, opt-in)
+
+For trusted x86_64 packages for OBS 32.2.0 or 33.0.3, the shared
+installer uses the existing audit engine, adjacent SHA256SUMS, payload
+hash manifest and verified extractor. Use an **existing explicit**
+plugin root, initially empty or containing a previous managed install.
+The default command is a plan; it prepares and validates a candidate in
+temporary space without changing the destination.
+
+```sh
+python3 scripts/install_package.py install --engine target/release/obs-ci \
+  --archive /path/to/package.tar.gz --plugins-root /path/to/isolated/plugins \
+  --module example --obs-version 32.2.0
+# To apply only after stopping the destination OBS profile and other writers:
+# append --apply --obs-stopped
+```
+
+The first install records exact package-owned bytes in
+`.obs-ci-owned.json`. Upgrades reject untracked existing installations,
+modified/missing owned files, conflicting unowned paths, symlinks,
+hardlinks, or a stale unowned module binary. No ownership is guessed.
+An upgrade removes only previous manifest-owned files, copies current
+unowned user files, validates every resulting file digest, then uses
+Linux renameat2 exchange (no partial visible replacement). A fresh
+install uses no-replace rename. Both require a trusted quiescent root
+and writable same-filesystem parent; no fallback non-atomic swap.
+A cooperating installer lock remains in the parent; the readable
+process-map check rejects a mapped module, but cannot certify that
+all processes are stopped or that no new writer will start.
+A failed exchange may retain its candidate for diagnosis.
+
+Successful upgrades retain the previous complete tree outside the OBS
+plugin search directory. The printed JSON receipt identifies it. To
+restore its owned files while preserving the *current* user presets:
+
+```sh
+python3 scripts/install_package.py rollback --backup /path/from/receipt \
+  --plugins-root /path/to/isolated/plugins --module example \
+  --obs-version 32.2.0 --apply --obs-stopped
+```
+
+Choose the OBS version matching the intended package/backup. A rollback
+retains its own previous tree; neither command automatically deletes
+backups or migrates unmanaged installs. Archive integrity does not prove
+publisher authenticity. These commands do not stop/restart OBS, execute
+package code, verify ABI, guarantee crash/power-loss durability or
+support hostile concurrent filesystem writers. Do not use the live
+profile unless the destination is deliberately selected and quiescent.
+Run `python3 tests/test_install_package.py` after building the Rust CLI
+(Linux only). The separate runtime verification is still required.
+
 ### Synthetic qualification workflow
 
 The manually dispatched **Qualify Rust CI fixture** workflow

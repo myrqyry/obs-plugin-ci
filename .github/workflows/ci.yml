@@ -81,3 +81,8 @@ jobs:
           python tests/test_runtime_smoke.py
           python tests/test_engine_bundle.py
           python tests/test_native_caller.py
+
+      - name: Exercise managed Linux package deployment
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python tests/test_install_package.py
