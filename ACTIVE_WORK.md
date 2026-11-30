@@ -662,3 +662,23 @@ to ci/sdk-recovery-probe, triggered actual hosted run
 https://github.com/myrqyry/obs-plugin-ci/actions/runs/46405180556
 (in progress at 11:00 UTC). Check restore hit, quarantine, recovered=true,
 repair save/hit and recovered=false in logs before claiming success.
+
+## 2026-11-30: hosted cache probe exposed permission transport defect
+
+Run 46405180556 attempt 1 failed only at Verify restored repair. Invalid
+primary save/restore, quarantine, real pinned SDK rebuild, repair save
+and repair cache hit all succeeded. Exact verifier rejected restored
+share/obs/libobs directory: expected 0775, actual 0755, unchanged content.
+Fresh SDK sealing now removes group/other write bits (022) on validated
+regular files and directories only, preserves all other bits and links,
+then computes the exact receipt again. Restored SDKs are never normalized;
+any permission change still fails. Regression forces 0775/0664 on a real
+CMake fixture, confirms 0755/0644 on fresh seal, exercises ordinary GNU tar
+cache round trip under umask 022 and verifies permission-only tampering
+is rejected. Red reproduced, green passed, full 88-test suite plus
+Rust 1.93.1 fmt/Clippy/build and diff checks passed. No production caches
+deleted or rewritten; new engine pin naturally isolates cache keys.
+Full matrix run 46403115189 failed before plugin jobs: Apple Silicon
+engine cancelled with GitHub check annotations "The job was not acquired
+by Runner of type hosted even after multiple attempts" and explicit
+macOS arm64 capacity constraints. Other three engine jobs succeeded.

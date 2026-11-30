@@ -564,6 +564,25 @@ pub fn prepare(plan: &Plan, cache: &Path, work: &Path, jobs: u16) -> Result<Inst
 }
 
 fn seal_installed(plan: &Plan, fp: Fingerprint) -> Result<InstalledReceipt> {
+    // A newly built SDK may inherit group/other write bits from the source
+    // archive or build umask. Ordinary cache extraction masks those bits.
+    // Canonicalize only this fresh, validated install, never restored bytes.
+    // Preserve all read/execute bits, special bits, and exact link targets.
+    #[cfg(unix)]
+    let fp = {
+        use std::os::unix::fs::PermissionsExt;
+        let fresh = installed_receipt(plan, fp)?;
+        let sdk = fresh.fingerprint.work.join("sdk");
+        for (name, entry) in &fresh.entries {
+            if entry.kind != "symlink" && entry.mode & 0o022 != 0 {
+                fs::set_permissions(
+                    sdk.join(name),
+                    fs::Permissions::from_mode(entry.mode & !0o022),
+                )?;
+            }
+        }
+        fresh.fingerprint
+    };
     let receipt = installed_receipt(plan, fp)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&receipt.fingerprint.work)?;
     serde_json::to_writer_pretty(&mut tmp, &receipt)?;
@@ -603,7 +622,61 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/obs-frontend-apiConfig.cmake" DESTINA
         let plan = plan("32.2.0", "legacy-core").unwrap();
         let fp = fingerprint(&plan, &work).unwrap();
         build_sdk(&plan, &work, &source, 2).unwrap();
+        // Reproduce the hosted cache failure: installation can preserve
+        // group-writable modes, but ordinary tar extraction masks them.
+        use std::os::unix::fs::PermissionsExt;
+        let sdk = work.join("sdk");
+        let directory = sdk.join("lib");
+        let file = sdk.join("lib/cmake/libobs/libobsConfig.cmake");
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o775)).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).unwrap();
         let receipt = seal_installed(&plan, fp).unwrap();
+        assert_eq!(receipt.entries["lib"].mode, 0o755);
+        assert_eq!(
+            receipt.entries["lib/cmake/libobs/libobsConfig.cmake"].mode,
+            0o644
+        );
+        let tar_path = dir.path().join("cache.tar");
+        assert!(
+            Command::new("tar")
+                .args(["-cf"])
+                .arg(&tar_path)
+                .arg("-C")
+                .arg(&work)
+                .args(["sdk", "SDK-RECEIPT.json"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::rename(&sdk, work.join("saved-sdk")).unwrap();
+        fs::rename(
+            work.join("SDK-RECEIPT.json"),
+            work.join("saved-receipt.json"),
+        )
+        .unwrap();
+        assert!(
+            Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "umask 022; exec tar --no-same-permissions -xf \"$1\" -C \"$2\"",
+                    "sh"
+                ])
+                .arg(&tar_path)
+                .arg(&work)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(verify_installed(&plan, &work).unwrap(), receipt);
+        // A permission-only mutation of the restored tree remains a failure.
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(
+            verify_installed(&plan, &work)
+                .unwrap_err()
+                .to_string()
+                .contains("changed entry lib")
+        );
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(verify_installed(&plan, &work).unwrap(), receipt);
         assert!(work.join("sdk-build.log").metadata().unwrap().len() > 0);
         let unused_cache = dir.path().join("unused-cache");
