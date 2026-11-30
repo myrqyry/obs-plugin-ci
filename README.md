@@ -354,6 +354,19 @@ The TSan race negative control is explicitly enabled via the manual
 A sanitizer runtime incompatibility is a failed qualification, not a clean
 report. No default production caller/release path changes.
 
+If TSan reports a Qt/GLib eventfd race or its own fork/clone assertion,
+isolate dependency behavior before changing a plugin:
+
+    python3 scripts/sanitized_ctest.py fixtures/qt-sanitizer-probe /tmp/obs-qt-tsan \
+      --sanitizer thread --minimum-tests 2
+
+Requires Qt6 Core, Widgets and DBus development packages. On the local
+Clang 18.1.3 / Qt 6.4.2 Linux environment both independent programs
+reproduce the Streaming Media TSan failures with no OBS code.
+This does not establish that either report is benign on every version.
+The probe is manual; do not use a suppression or skip to certify the
+original full suite. Record exact versions and preserve failing receipts.
+
 ### Verified handoff and native inspection
 
     ./target/release/obs-ci handoff /path/to/module-test.zip --public-name public-test.zip

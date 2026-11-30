@@ -832,3 +832,15 @@ unregistered network smoke or race coverage. Static workflow audit clean,
 qualification, adoption by individual production callers, instrumentation
 of third-party dependencies and broad race coverage remain open. No
 package, live install, hosted dispatch, push or release.
+
+Exact Streaming Media c74705d git archive, separate TSan build: 9/11
+CTest cases pass; dock-theme-test reports Qt/GLib DBus eventfd race;
+process-runner-test hits TSan tsan_rtl.cpp:253 clone/ForkAfter internal
+assertion. Local Qt 6.4.2, Clang 18.1.3. Two standalone Qt-only probes
+(QApplication/QDBusConnection and QCoreApplication/QProcess /usr/bin/true)
+independently reproduced the same failure classes; no libobs/plugin code.
+Kept full-suite failure and all diagnostic logs. Probe sources preserved
+in fixtures/qt-sanitizer-probe; no suppressions or production changes.
+Evidence /tmp/obs-sanitizer.ve73wJ/thread-media.log and qt-only.log.
+ASan/UBSan and TSan results are not interchangeable. Next: qualify
+against pinned newer Qt/dependency environment before broad TSan gating.
