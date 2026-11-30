@@ -440,3 +440,44 @@ retry transport across partial reruns, hosted immutable bad-cache key
 eviction/recovery policy, automatic hosted downloaded-artifact collector
 job and dashboard integration, real target OS installer/runtime and
 feature verification. No caller migration, push or release.
+
+## 2026-11-30: retry-safe engine transport and immutable SDK cache recovery
+
+Continuation of f1197e5. Added opt-in retry-safe-engine-artifacts,
+linux-sdk-cache-recovery, and linux-sdk-cache-generation. Default engine
+artifact names, one-day retention, primary cache key and existing callers
+remain unchanged. Opted-in engine producers retain first-attempt names and
+suffix subsequent attempts; 14-day retention. The exact pinned
+download-artifact implementation flattens a singleton even with
+merge-multiple false; selector handles both flat and named directories,
+chooses highest numeric eligible attempt, verifies the existing full
+engine receipt, rejects malformed names/future attempts in directory sets
+and never falls back on a corrupt newest bundle. Singleton artifact name
+is unavailable; receipt is verified, attempt is not inferred. Producer
+checks that the selected engine pin implements the selector.
+
+SDK recovery prefers a separate repair slot bound to the original exact
+fingerprint. A matched repair restore prevents overlay with primary,
+including nonexact matches. A rejected immutable primary hit is quarantined
+and rebuilt through the existing pinned SDK path; only a successful
+verified recovery can populate the repair slot. Future runs prefer it.
+Explicit bounded generation creates fresh primary/repair namespaces if
+both immutable slots fail. Guard rejects old pins that ignore requested
+generation or omit repair key. No cache deletes, no new token permissions.
+Existing direct SDK build modes remain fail-closed. Updated run-report
+step categories.
+
+Verified local pinned Rust 1.93.1: 22 Rust, 25 workflow, 5 static audit,
+2 installer, 1 run-report, 3 parity, 3 qualification, 5 engine bundle,
+7 native caller tests (73 total); fmt, Clippy, debug build, workflow policy
+audit and diff check passed. Actionlint 1.7.11 passed with only prior
+macos-26-intel label warning suppressed, shell/pyflakes integrations off.
+Real restore shell replay used current selector in a pinned local Git
+fixture and actual compiled executable: flat and partial-rerun downloads
+passed; corrupt latest failed before installation. Namespace guard and
+real fingerprint generation checked, SDK recovery/reuse transition
+tested with controlled SDK acquisition fixture; existing real SDK
+qualification retained but no new full SDK rebuild (local disk low).
+No new hosted runs, cache upload/restore or caller migration. Hosted
+matrix/partial rerun pilot, automatic production artifact collector job,
+dashboard integration and target runtime/feature qualification remain.

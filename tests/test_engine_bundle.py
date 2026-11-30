@@ -76,6 +76,93 @@ class EngineBundle(unittest.TestCase):
                     self.assertEqual(executable.read_bytes(), EXE.read_bytes())
                     self.assertEqual(subprocess.run([str(executable), "--version"], capture_output=True).returncode, 0)
 
+    @unittest.skipUnless(platform.system() == "Linux", "Execute actual Linux workflow restore step")
+    def test_retry_restore_runs_pinned_selector_and_refuses_corrupt_latest(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        step = next(s for s in workflow["jobs"]["build"]["steps"]
+                    if s.get("name") == "Restore verified shared engine")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pinned = root / "pinned"
+            (pinned / "scripts").mkdir(parents=True)
+            shutil.copyfile(SCRIPT, pinned / "scripts/engine_bundle.py")
+            shutil.copyfile(ROOT / "Cargo.lock", pinned / "Cargo.lock")
+            subprocess.run(["git", "init", "-q", str(pinned)], check=True)
+            subprocess.run(["git", "-C", str(pinned), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(pinned), "-c", "user.name=Fixture",
+                            "-c", "user.email=fixture@example.invalid", "commit",
+                            "-qm", "Pin current selector"], check=True)
+            revision = subprocess.check_output(["git", "-C", str(pinned), "rev-parse", "HEAD"], text=True).strip()
+            base = f"obs-ci-engine-example-example-{revision}-{TARGET}"
+            bundle = root / "bundle"
+            subprocess.run([sys.executable, str(pinned / "scripts/engine_bundle.py"),
+                            "pack", "--target", TARGET, "--revision", revision,
+                            "--binary", str(EXE), "--directory", str(bundle)], check=True)
+            for mode in ("flat", "partial", "corrupt-latest"):
+                work = root / mode
+                work.mkdir()
+                received = work / "engine-received"
+                if mode == "flat":
+                    shutil.copytree(bundle, received)
+                else:
+                    received.mkdir()
+                    shutil.copytree(bundle, received / base)
+                    shutil.copytree(bundle, received / (base + "-attempt-2"))
+                    if mode == "corrupt-latest":
+                        (received / (base + "-attempt-2") / EXE.name).write_bytes(b"bad")
+                env_file = work / "env"
+                env = {**os.environ, "TARGET": TARGET, "ENGINE_REVISION": revision,
+                       "RUNNER_TEMP": str(work), "GITHUB_ENV": str(env_file),
+                       "RETRY_ENGINE": "true", "ENGINE_ARTIFACT_BASE": base, "RUN_ATTEMPT": "3",
+                       "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{pinned.as_uri()}.insteadOf",
+                       "GIT_CONFIG_VALUE_0": "https://github.com/myrqyry/obs-plugin-ci.git"}
+                result = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
+                executable = work / "obs-ci-engine/target/release/obs-ci"
+                if mode == "corrupt-latest":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Engine receipt mismatch", result.stderr)
+                    self.assertFalse(env_file.exists())
+                    self.assertFalse(executable.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(env_file.exists())
+                    self.assertEqual(executable.read_bytes(), EXE.read_bytes())
+                    self.assertEqual(subprocess.run([str(executable), "--version"], capture_output=True).returncode, 0)
+
+    def test_retry_selection_handles_flat_and_multiple_downloads(self):
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        base = f"obs-ci-engine-example-example-{revision}-{TARGET}"
+        common = ["--target", TARGET, "--revision", revision]
+        def run(*args):
+            return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
+                                  capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flat = root / "flat"
+            self.assertEqual(run("pack", *common, "--binary", EXE, "--directory", flat).returncode, 0)
+            def select(directory, attempt):
+                return run("select", *common, "--directory", directory,
+                           "--artifact-base", base, "--run-attempt", attempt)
+            result = select(flat, 4)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout), flat / EXE.name)
+            multi = root / "multi"
+            multi.mkdir()
+            for name in (base, base + "-attempt-2", base + "-attempt-10"):
+                shutil.copytree(flat, multi / name)
+            result = select(multi, 10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout).parent.name, base + "-attempt-10")
+            self.assertNotEqual(select(multi, 9).returncode, 0)
+            (multi / (base + "-attempt-10") / EXE.name).write_bytes(b"bad")
+            self.assertNotEqual(select(multi, 10).returncode, 0)
+            shutil.rmtree(multi / (base + "-attempt-10"))
+            result = select(multi, 4)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout).parent.name, base + "-attempt-2")
+            (multi / (base + "-attempt-02")).mkdir()
+            self.assertNotEqual(select(multi, 4).returncode, 0)
+
     def test_transport_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

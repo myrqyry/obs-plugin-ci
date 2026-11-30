@@ -22,6 +22,12 @@ if [[ "$mode" == --sdk-only || "$mode" == --sdk-cache-restore ]]; then
 fi
 if [[ "$mode" == --sdk-cache-key ]]; then
     [[ "$cache" == true && "${ENGINE_REVISION:-}" =~ ^[a-f0-9]{40}$ && -n "${GITHUB_OUTPUT:-}" ]]
+    generation="${SDK_CACHE_GENERATION:-}"
+    namespace=""
+    if [[ -n "$generation" ]]; then
+        [[ "$generation" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$ ]]
+        namespace="gen-$generation-"
+    fi
 fi
 if [[ "$cache" == true ]]; then
     [[ -z "${OBS_CI_LOCAL_SDK:-}" && -z "${OBS_CI_LOCAL_BUILD:-}" ]]
@@ -61,7 +67,8 @@ if [[ "$cache" == true ]]; then
         "$CI_OBSCI" sdk-fingerprint "${fingerprint_args[@]}" > "$CI_WORK/sdk-fingerprint.json"
         key=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["cache_key"])' < "$CI_WORK/sdk-fingerprint.json")
         [[ "$key" =~ ^[a-f0-9]{64}$ ]]
-        printf 'key=obs-ci-sdk-v1-%s-%s\n' "$ENGINE_REVISION" "$key" >> "$GITHUB_OUTPUT"
+        printf 'key=obs-ci-sdk-v1-%s%s-%s\n' "$namespace" "$ENGINE_REVISION" "$key" >> "$GITHUB_OUTPUT"
+        printf 'repair-key=obs-ci-sdk-repair-v1-%s%s-%s\n' "$namespace" "$ENGINE_REVISION" "$key" >> "$GITHUB_OUTPUT"
         exit 0
     fi
     # The dependencies were installed before computing the cache key. Do not
@@ -77,6 +84,7 @@ if [[ "$cache" == true ]]; then
         "$CI_OBSCI" sdk-prepare "${fingerprint_args[@]}" \
             --cache "$RUNNER_TEMP/obs-ci-sdk-sources" --jobs 4 > "$CI_WORK/sdk-receipt.json"
     }
+    recovered=false
     restored=false
     if [[ -e "$sdk_work" || -L "$sdk_work" ]]; then restored=true; fi
     if ! prepare_sdk; then
@@ -92,6 +100,7 @@ if [[ "$cache" == true ]]; then
                 if [[ -f "$sdk_work/sdk-build.log" ]]; then tail -n 200 "$sdk_work/sdk-build.log" >&2; fi
                 exit 1
             fi
+            recovered=true
         else
             if [[ -f "$sdk_work/sdk-build.log" ]]; then tail -n 200 "$sdk_work/sdk-build.log" >&2; fi
             exit 1
@@ -113,6 +122,9 @@ grep -Eq "^#define LIBOBS_API_MINOR_VER $CI_OBS_MINOR$" "$CI_SDK/include/obs/obs
 # Specialized callers can retain their complete existing build/test/package
 # verifier. Only the pinned SDK provisioning is shared in this mode.
 if [[ "$mode" == --sdk-only || "$mode" == --sdk-cache-restore ]]; then
+    if [[ "$mode" == --sdk-cache-restore && -n "${GITHUB_OUTPUT:-}" ]]; then
+        printf 'recovered=%s\n' "$recovered" >> "$GITHUB_OUTPUT"
+    fi
     exit 0
 fi
 if [[ -n "${OBS_CI_LOCAL_BUILD:-}" ]]; then

@@ -84,6 +84,37 @@ def verify(target, revision, directory):
     return binary.resolve()
 
 
+def select(target, revision, directory, base, run_attempt):
+    """Select the newest downloaded same-run bundle; never fall back on corruption."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", base) or run_attempt < 1:
+        raise ValueError("Invalid engine artifact identity")
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Missing engine artifact downloads")
+    entries = list(directory.iterdir())
+    # The pinned download action flattens a singleton even with merge-multiple
+    # false. Its name is unavailable here; the same-run bundle receipt still
+    # establishes the pinned revision, target and executable digest.
+    if {entry.name for entry in entries} == {binary_name(target), "ENGINE.json"}:
+        return verify(target, revision, directory)
+    candidates = {}
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            raise ValueError("Unexpected engine artifact entry")
+        if entry.name == base:
+            attempt = 1
+        else:
+            match = re.fullmatch(re.escape(base) + r"-attempt-([1-9][0-9]*)", entry.name)
+            if not match or int(match[1]) < 2:
+                raise ValueError(f"Unexpected engine artifact name: {entry.name}")
+            attempt = int(match[1])
+        if attempt > run_attempt or attempt in candidates:
+            raise ValueError("Invalid or ambiguous engine artifact attempt")
+        candidates[attempt] = entry
+    if not candidates:
+        raise ValueError("No engine artifact candidates")
+    return verify(target, revision, candidates[max(candidates)])
+
+
 def build_matrix(matrix):
     targets = {row["target"] for row in matrix["include"]}
     if not targets or not targets <= set(RUNNERS) | {"linux-x86_64"}:
@@ -95,13 +126,16 @@ def build_matrix(matrix):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("pack", "verify"):
+    for name in ("pack", "verify", "select"):
         command = commands.add_parser(name)
         command.add_argument("--target", required=True)
         command.add_argument("--revision", required=True)
         command.add_argument("--directory", type=Path, required=True)
         if name == "pack":
             command.add_argument("--binary", type=Path, required=True)
+        if name == "select":
+            command.add_argument("--artifact-base", required=True)
+            command.add_argument("--run-attempt", type=int, required=True)
     matrix = commands.add_parser("matrix")
     matrix.add_argument("--matrix-json", required=True)
     args = parser.parse_args()
@@ -109,6 +143,9 @@ def main():
         pack(args.target, args.revision, args.binary, args.directory)
     elif args.command == "verify":
         print(verify(args.target, args.revision, args.directory), end="")
+    elif args.command == "select":
+        print(select(args.target, args.revision, args.directory,
+                     args.artifact_base, args.run_attempt), end="")
     else:
         print(json.dumps(build_matrix(json.loads(args.matrix_json)), separators=(",", ":")))
 

@@ -49,15 +49,35 @@ caller repository, assume artifacts are externally downloadable.
 
 ### Optional CI hardening
 
-All three additions are opt-in; the default matrix, driver, archive bytes,
+These additions are opt-in; the default matrix, driver, archive bytes,
 artifact names and upload contract stay unchanged:
 
 - `retry-safe-artifacts: true`: the first attempt uses the existing names;
   rerun package/source artifact names get `-attempt-N` while archive filenames
   and SHA256SUMS remain unchanged. Existing artifacts are never overwritten.
   Consumers must explicitly select one artifact per leg; do not mix duplicates.
-  Engine bundle producer retries still require a fresh dispatch (fixed internal
-  names and partial reruns may reuse earlier successful jobs).
+- `retry-safe-engine-artifacts: true` with an updated `engine-revision`:
+  engine producers also use attempt-specific artifact names on reruns.
+  Consumers select the newest available same-run bundle for their exact
+  module/public-name/revision/target identity, including an earlier successful
+  producer on partial reruns. The pinned download action flattens a singleton;
+  its artifact name is unavailable locally, but its full engine receipt must
+  still match. Multiple candidates are selected by numeric attempt, not
+  lexicographic order; an invalid newest candidate fails without falling back.
+  No artifact overwrite or additional token permission. Retry-safe engine
+  bundles are retained for 14 days (subject to repository limits); use a new
+  dispatch if the required bundles have expired.
+- `linux-sdk-cache-recovery: true` with `linux-sdk-cache: true` and an updated
+  engine pin: prefer the separately keyed repaired SDK slot. If no repair
+  candidate is restored, try the primary slot. Never overlay two restores.
+  If an immutable primary hit is rejected, quarantine its local bytes,
+  rebuild and verify the SDK, and save to the separate repair slot.
+  Both slots retain the full engine/environment/recipe/workspace identity.
+- `linux-sdk-cache-generation: repair-2` (optional): choose a fresh primary
+  and repair namespace without deleting either previous slot, useful if an
+  immutable repair entry is also rejected. Names are 1–32 ASCII alphanumeric,
+  hyphen or underscore characters, starting with an alphanumeric character.
+  The default empty namespace preserves the existing primary key.
 - `workflow-audit: true` with a full `engine-revision` pin: audit all caller
   workflow YAML during planning, before native jobs are allocated. The pinned
   policy script checks parse coverage, duplicate keys, executable-job timeouts,
@@ -106,23 +126,29 @@ to the restored source checkout with `target/release/obs-ci`
 (or `obs-ci.exe`). The caller must use this root instead of rebuilding
 the engine. Existing callers are unchanged unless they opt in; the engine
 bundle is an internal test artifact even if plugin artifact upload is disabled.
-Use a fresh dispatch for full retries of the engine-producing jobs.
+Without retry-safe engine artifacts, use a fresh dispatch for full retries of
+the engine-producing jobs.
 
 Caller adapters invoking the shared Linux driver may also opt in with
 `linux-sdk-cache: true` alongside `engine-revision`. This runs the caller's
 dependency hook before computing the fingerprint and stores only the installed
 SDK tree and its receipt at the original absolute prefix. The exact cache key
 binds the shared engine SHA, SDK recipe, host/package database, compiler/tool
-digests and workspace. There are no fallback keys. Restored SDKs are rehashed
+digests and workspace. No restore-key prefixes are configured; every restored
+SDK is rehashed
 and the receipt verified before any plugin build. In the explicit hosted
 cache-preparation phase, rejected restored directories are quarantined
 without trusting any bytes, then rebuilt at the original prefix from
 checksum-pinned OBS source. An environment change or failed fresh build
 still fails the job. Cache misses are saved immediately after SDK verification,
 before caller build/tests can alter the tree. The cache is immutable: an
-existing bad key cannot be overwritten, so subsequent attempts rebuild until
-that entry expires or is explicitly evicted. The new engine pin creates a
-new cache namespace. Direct sdk-prepare and caller build modes still reject
+existing bad key cannot be overwritten. With recovery disabled, subsequent
+attempts rebuild until the entry expires or is explicitly evicted. With
+recovery enabled, a successful rebuild can populate a separate repair key
+and later jobs prefer it. If that slot is itself corrupt, rebuilding remains
+safe but cannot replace it; choose a fresh generation explicitly. The new
+engine pin also creates a new cache namespace. The namespace guard rejects
+older engines that ignore the requested generation or omit the repair key. Direct sdk-prepare and caller build modes still reject
 modified SDKs without automatic repair.
 The dependency hook must be safe to run as a separate preparation step;
 build/test/stage hooks retain their original execution. This is a trusted

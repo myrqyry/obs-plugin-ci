@@ -202,6 +202,46 @@ class Contract(unittest.TestCase):
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Restore verified shared engine"), names.index("Build and verify caller package"))
 
+    def test_retry_engine_and_cache_recovery_are_opt_in(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        for name in ("retry-safe-engine-artifacts", "linux-sdk-cache-recovery"):
+            self.assertEqual(inputs[name]["default"], "false")
+        self.assertEqual(inputs["linux-sdk-cache-generation"]["default"], "")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("linux", "caller", RETRY_ENGINE="true"))
+        self.assertIsNotNone(self.plan("linux", "caller", RETRY_ENGINE="true", ENGINE_REVISION=pin))
+        self.assertIsNone(self.plan("linux", "caller", SDK_CACHE_RECOVERY="true", ENGINE_REVISION=pin))
+        self.assertIsNone(self.plan("linux", "caller", SDK_CACHE_GENERATION="bad key", ENGINE_REVISION=pin, LINUX_SDK_CACHE="true"))
+        self.assertIsNotNone(self.plan("linux", "caller", SDK_CACHE_GENERATION="repair-2", ENGINE_REVISION=pin, LINUX_SDK_CACHE="true"))
+        steps = {s.get("name"): s for s in self.steps}
+        retry = steps["Download engine attempt candidates"]
+        self.assertIn("pattern", retry["with"])
+        self.assertEqual(retry["with"]["merge-multiple"], "false")
+        self.assertIn("select", steps["Restore verified shared engine"]["run"])
+        repair = steps["Restore repaired Linux SDK"]
+        self.assertIn("repair-key", repair["with"]["key"])
+        self.assertIn("recovered", steps["Save repaired Linux SDK"]["if"])
+        self.assertIn("cache-hit", steps["Save repaired Linux SDK"]["if"])
+
+    def test_sdk_namespace_guard_rejects_ignored_generation_and_old_engine(self):
+        step = next(s for s in self.steps if s.get("name") == "Validate SDK cache namespace")
+        pin, fingerprint = "a" * 40, "b" * 64
+        def run(generation, key, repair):
+            env = {**os.environ, "ENGINE_REVISION": pin, "SDK_CACHE_GENERATION": generation,
+                   "CACHE_KEY": key, "REPAIR_KEY": repair}
+            return subprocess.run(shell_command(step), env=env, capture_output=True, text=True)
+        identity = f"{pin}-{fingerprint}"
+        primary = "obs-ci-sdk-v1-" + identity
+        repair = "obs-ci-sdk-repair-v1-" + identity
+        self.assertEqual(run("", primary, repair).returncode, 0)
+        self.assertNotEqual(run("", primary, "").returncode, 0)
+        self.assertNotEqual(run("repair-2", primary, repair).returncode, 0)
+        self.assertEqual(run("repair-2", "obs-ci-sdk-v1-gen-repair-2-" + identity,
+                             "obs-ci-sdk-repair-v1-gen-repair-2-" + identity).returncode, 0)
+        restore = next(s for s in self.steps if s.get("id") == "linux-sdk-restore")
+        self.assertIn("cache-matched-key == ''", restore["if"])
+        self.assertNotIn("restore-keys", restore["with"])
+
     def test_sdk_cache_requires_verified_engine_and_runs_after_dependencies(self):
         pin = "a" * 40
         self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION="", LINUX_SDK_CACHE="true"))
@@ -210,7 +250,7 @@ class Contract(unittest.TestCase):
         steps = self.steps
         names = [s.get("name") for s in steps]
         preflight = names.index("Prepare Linux SDK cache key")
-        restore = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/cache/restore@"))
+        restore = next(i for i, s in enumerate(steps) if s.get("id") == "linux-sdk-restore")
         self.assertLess(names.index("Install native Linux dependencies"), preflight)
         self.assertLess(names.index("Restore verified shared engine"), preflight)
         self.assertLess(preflight, restore)

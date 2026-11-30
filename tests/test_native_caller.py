@@ -74,7 +74,28 @@ class NativeCallerTests(unittest.TestCase):
             fingerprint = subprocess.check_output([str(binary), "sdk-fingerprint", "--obs-version", "32.2.0",
                           "--recipe", "legacy-core", "--work", str(work / "obs")], text=True)
             key = json.loads(fingerprint)["cache_key"]
-            self.assertEqual((root / "output").read_text().strip(), f"key=obs-ci-sdk-v1-{'a' * 40}-{key}")
+            outputs = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
+            self.assertEqual(outputs["key"], f"obs-ci-sdk-v1-{'a' * 40}-{key}")
+            self.assertEqual(outputs["repair-key"], f"obs-ci-sdk-repair-v1-{'a' * 40}-{key}")
+            # Generation is a namespace, not a relaxed fingerprint.
+            another = root / "generation"
+            another.mkdir()
+            result = subprocess.run([*cmd, "--sdk-cache-key"],
+                                    env={**env, "RUNNER_TEMP": str(another), "SDK_CACHE_GENERATION": "repair-2",
+                                         "GITHUB_OUTPUT": str(another / "output")},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            new_fingerprint = json.loads((another / "caller-work/sdk-fingerprint.json").read_text())["cache_key"]
+            new_outputs = dict(line.split("=", 1) for line in (another / "output").read_text().splitlines())
+            self.assertEqual(new_outputs["key"], f"obs-ci-sdk-v1-gen-repair-2-{'a' * 40}-{new_fingerprint}")
+            self.assertEqual(new_outputs["repair-key"], f"obs-ci-sdk-repair-v1-gen-repair-2-{'a' * 40}-{new_fingerprint}")
+            invalid = root / "invalid"
+            invalid.mkdir()
+            result = subprocess.run([*cmd, "--sdk-cache-key"],
+                                    env={**env, "RUNNER_TEMP": str(invalid), "SDK_CACHE_GENERATION": "bad key"},
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((invalid / "caller-work").exists())
             # A partial restored cache must fail closed before compiling a plugin.
             (work / "obs/sdk").mkdir(parents=True)
             (work / "obs/SDK-RECEIPT.json").write_text("{}")
@@ -140,11 +161,18 @@ fi
             result = subprocess.run([*cmd, "--sdk-cache-restore"], env=env,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("recovered=true", (root / "output").read_text().splitlines())
             quarantined = list(work.glob("rejected-sdk.*/rejected"))
             self.assertEqual(len(quarantined), 1)
             self.assertEqual(quarantined[0].read_text(), "bad restored bytes")
             self.assertFalse((work / "obs/rejected").exists())
             self.assertFalse((work / "unexpected-build").exists())
+            # Reusing the repaired slot on a future run does not request another repair.
+            (root / "output").write_text("")
+            result = subprocess.run([*cmd, "--sdk-cache-restore"], env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "output").read_text().strip(), "recovered=false")
             # A modified preflight fingerprint must block SDK use.
             (work / "sdk-fingerprint.json").write_text("{}")
             self.assertNotEqual(subprocess.run([*cmd, "--sdk-only"], env=env,

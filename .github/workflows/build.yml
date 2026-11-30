@@ -52,6 +52,18 @@ on:
         description: Cross-verify source manifest against the built binary using pinned engine
         type: boolean
         default: false
+      retry-safe-engine-artifacts:
+        description: Preserve engine bundles across full and partial reruns (requires updated engine pin)
+        type: boolean
+        default: false
+      linux-sdk-cache-recovery:
+        description: Prefer an independently verified repaired SDK cache slot
+        type: boolean
+        default: false
+      linux-sdk-cache-generation:
+        description: Optional cache namespace for bypassing a known rejected immutable slot
+        type: string
+        default: ""
       retry-safe-artifacts:
         description: Suffix test package artifact names on reruns; archive names stay stable
         type: boolean
@@ -86,6 +98,9 @@ jobs:
           LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache }}
           WORKFLOW_AUDIT: ${{ inputs.workflow-audit }}
           VERIFY_SOURCE_PAYLOAD: ${{ inputs.verify-source-payload }}
+          RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
+          SDK_CACHE_RECOVERY: ${{ inputs.linux-sdk-cache-recovery }}
+          SDK_CACHE_GENERATION: ${{ inputs.linux-sdk-cache-generation }}
         run: |
           python3 - <<'PYTHON'
           import json, os, re
@@ -112,6 +127,17 @@ jobs:
               raise SystemExit("Workflow audit requires a pinned shared engine")
           if payload == "true" and (not engine or source != "true"):
               raise SystemExit("Source payload verification requires a pinned engine and source package")
+          retry_engine = os.environ.get("RETRY_ENGINE", "false")
+          recovery = os.environ.get("SDK_CACHE_RECOVERY", "false")
+          generation = os.environ.get("SDK_CACHE_GENERATION", "")
+          if retry_engine not in ("true", "false") or recovery not in ("true", "false"):
+              raise SystemExit("Invalid retry/recovery option")
+          if retry_engine == "true" and not engine:
+              raise SystemExit("Retry-safe engine transport requires a pinned engine")
+          if (recovery == "true" or generation) and cache != "true":
+              raise SystemExit("Cache recovery and generation require Linux SDK caching")
+          if generation and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", generation):
+              raise SystemExit("Invalid SDK cache generation")
           rows = [
               {'target': 'linux-x86_64', 'label': 'Linux x86_64', 'runner': 'ubuntu-24.04', 'obs': '32.2.0', 'extension': 'tar.gz'},
               {'target': 'windows-x64', 'label': 'Windows x64', 'runner': 'windows-2025-vs2026', 'obs': '32.2.0', 'extension': 'zip'},
@@ -228,9 +254,14 @@ jobs:
           python-version: "3.11"
       - name: Compile and bundle pinned engine
         shell: bash
+        env:
+          RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$ENGINE_REVISION"
+          if [[ "$RETRY_ENGINE" == true ]]; then
+            python scripts/engine_bundle.py select --help >/dev/null
+          fi
           rustup toolchain install 1.93.1 --profile minimal
           cargo +1.93.1 build --release --locked
           binary=target/release/obs-ci
@@ -238,11 +269,22 @@ jobs:
           python scripts/engine_bundle.py pack --target "$TARGET" --revision "$ENGINE_REVISION" \
             --binary "$binary" --directory "$RUNNER_TEMP/engine-bundle"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !inputs.retry-safe-engine-artifacts }}
         with:
           name: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-${{ matrix.target }}
           path: ${{ runner.temp }}/engine-bundle/
           if-no-files-found: error
           retention-days: 1
+          compression-level: 0
+
+      - name: Upload retry-safe engine bundle
+        if: inputs.retry-safe-engine-artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-${{ matrix.target }}${{ inputs.retry-safe-engine-artifacts && github.run_attempt > 1 && format('-attempt-{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/engine-bundle/
+          if-no-files-found: error
+          retention-days: 14
           compression-level: 0
 
   build:
@@ -271,13 +313,24 @@ jobs:
           persist-credentials: false
           submodules: ${{ inputs.checkout-submodules && 'recursive' || 'false' }}
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        if: inputs.engine-revision != ''
+        if: inputs.engine-revision != '' && !inputs.retry-safe-engine-artifacts
         with:
           name: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-${{ matrix.target }}
           path: ${{ runner.temp }}/engine-received
+      - name: Download engine attempt candidates
+        if: inputs.engine-revision != '' && inputs.retry-safe-engine-artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-${{ matrix.target }}{,-attempt-[1-9]*}
+          path: ${{ runner.temp }}/engine-received
+          merge-multiple: false
       - name: Restore verified shared engine
         if: inputs.engine-revision != ''
         shell: bash
+        env:
+          RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
+          ENGINE_ARTIFACT_BASE: obs-ci-engine-${{ inputs.module }}-${{ inputs.package-name || inputs.module }}-${{ inputs.engine-revision }}-${{ matrix.target }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           engine="$RUNNER_TEMP/obs-ci-engine"
@@ -286,12 +339,16 @@ jobs:
           git -C "$engine" fetch --depth=1 https://github.com/myrqyry/obs-plugin-ci.git "$ENGINE_REVISION"
           git -C "$engine" checkout --detach FETCH_HEAD
           test "$(git -C "$engine" rev-parse HEAD)" = "$ENGINE_REVISION"
-          python "$engine/scripts/engine_bundle.py" verify --target "$TARGET" \
-            --revision "$ENGINE_REVISION" --directory "$RUNNER_TEMP/engine-received"
-          binary=obs-ci
-          if [[ "$TARGET" == windows-x64 ]]; then binary+=.exe; fi
+          if [[ "${RETRY_ENGINE:-false}" == true ]]; then
+            executable=$(python "$engine/scripts/engine_bundle.py" select --target "$TARGET" \
+              --revision "$ENGINE_REVISION" --directory "$RUNNER_TEMP/engine-received" \
+              --artifact-base "$ENGINE_ARTIFACT_BASE" --run-attempt "$RUN_ATTEMPT")
+          else
+            executable=$(python "$engine/scripts/engine_bundle.py" verify --target "$TARGET" \
+              --revision "$ENGINE_REVISION" --directory "$RUNNER_TEMP/engine-received")
+          fi
           mkdir -p "$engine/target/release"
-          cp "$RUNNER_TEMP/engine-received/$binary" "$engine/target/release/"
+          python -c 'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])' "$executable" "$engine/target/release/"
           printf 'OBS_CI_ENGINE_ROOT=%s\n' "$engine" >> "$GITHUB_ENV"
       - name: Check README links and verifier tests
         if: runner.os == 'Linux' && inputs.driver == 'native'
@@ -316,26 +373,64 @@ jobs:
         if: inputs.linux-sdk-cache && runner.os == 'Linux'
         id: linux-sdk-key
         shell: bash
+        env:
+          SDK_CACHE_GENERATION: ${{ inputs.linux-sdk-cache-generation }}
         run: bash "$OBS_CI_ENGINE_ROOT/scripts/run-linux-caller.sh" "$GITHUB_WORKSPACE" --sdk-cache-key
+      - name: Validate SDK cache namespace
+        if: inputs.linux-sdk-cache && runner.os == 'Linux' && (inputs.linux-sdk-cache-recovery || inputs.linux-sdk-cache-generation != '')
+        shell: bash
+        env:
+          CACHE_KEY: ${{ steps.linux-sdk-key.outputs.key }}
+          REPAIR_KEY: ${{ steps.linux-sdk-key.outputs.repair-key }}
+          SDK_CACHE_GENERATION: ${{ inputs.linux-sdk-cache-generation }}
+        run: |
+          python3 - <<'PYTHON'
+          import os, re
+          generation = os.environ["SDK_CACHE_GENERATION"]
+          namespace = "gen-" + generation + "-" if generation else ""
+          identity = re.escape(namespace + os.environ["ENGINE_REVISION"]) + r"-[a-f0-9]{64}"
+          if not re.fullmatch(r"obs-ci-sdk-v1-" + identity, os.environ["CACHE_KEY"]):
+              raise SystemExit("Pinned engine did not produce the requested cache namespace")
+          if os.environ["REPAIR_KEY"] != os.environ["CACHE_KEY"].replace("obs-ci-sdk-v1-", "obs-ci-sdk-repair-v1-", 1):
+              raise SystemExit("Pinned engine does not support SDK cache recovery keys")
+          PYTHON
+      - name: Restore repaired Linux SDK
+        id: linux-sdk-repair-restore
+        if: inputs.linux-sdk-cache && inputs.linux-sdk-cache-recovery && runner.os == 'Linux'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ runner.temp }}/caller-work/obs/sdk
+            ${{ runner.temp }}/caller-work/obs/SDK-RECEIPT.json
+          key: ${{ steps.linux-sdk-key.outputs.repair-key }}
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: linux-sdk-restore
-        if: inputs.linux-sdk-cache && runner.os == 'Linux'
+        if: inputs.linux-sdk-cache && runner.os == 'Linux' && steps.linux-sdk-repair-restore.outputs.cache-matched-key == ''
         with:
           path: |
             ${{ runner.temp }}/caller-work/obs/sdk
             ${{ runner.temp }}/caller-work/obs/SDK-RECEIPT.json
           key: ${{ steps.linux-sdk-key.outputs.key }}
       - name: Verify or rebuild restored Linux SDK
+        id: linux-sdk-prepare
         if: inputs.linux-sdk-cache && runner.os == 'Linux'
         shell: bash
         run: bash "$OBS_CI_ENGINE_ROOT/scripts/run-linux-caller.sh" "$GITHUB_WORKSPACE" --sdk-cache-restore
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: inputs.linux-sdk-cache && runner.os == 'Linux' && steps.linux-sdk-restore.outputs.cache-hit != 'true'
+        if: inputs.linux-sdk-cache && runner.os == 'Linux' && steps.linux-sdk-restore.outputs.cache-hit != 'true' && steps.linux-sdk-repair-restore.outputs.cache-matched-key == ''
         with:
           path: |
             ${{ runner.temp }}/caller-work/obs/sdk
             ${{ runner.temp }}/caller-work/obs/SDK-RECEIPT.json
           key: ${{ steps.linux-sdk-key.outputs.key }}
+      - name: Save repaired Linux SDK
+        if: inputs.linux-sdk-cache && inputs.linux-sdk-cache-recovery && runner.os == 'Linux' && steps.linux-sdk-prepare.outputs.recovered == 'true' && steps.linux-sdk-repair-restore.outputs.cache-hit != 'true' && (steps.linux-sdk-restore.outputs.cache-hit == 'true' || steps.linux-sdk-repair-restore.outputs.cache-matched-key != '')
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ runner.temp }}/caller-work/obs/sdk
+            ${{ runner.temp }}/caller-work/obs/SDK-RECEIPT.json
+          key: ${{ steps.linux-sdk-key.outputs.repair-key }}
       - name: Prepare pinned OBS SDK
         if: runner.os == 'Linux' && inputs.driver == 'native'
         run: bash .github/scripts/prepare-obs32-sdk.sh "$RUNNER_TEMP/obs-sdk" "$OBS_VERSION"
