@@ -74,6 +74,11 @@ class NativeCallerTests(unittest.TestCase):
             fingerprint = subprocess.check_output([str(binary), "sdk-fingerprint", "--obs-version", "32.2.0",
                           "--recipe", "legacy-core", "--work", str(work / "obs")], text=True)
             key = json.loads(fingerprint)["cache_key"]
+            observed = [line.removeprefix("OBS_CI_SDK_FINGERPRINT ")
+                        for line in result.stdout.splitlines()
+                        if line.startswith("OBS_CI_SDK_FINGERPRINT ")]
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(json.loads(observed[0]), json.loads(fingerprint))
             outputs = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
             self.assertEqual(outputs["key"], f"obs-ci-sdk-v1-{'a' * 40}-{key}")
             self.assertEqual(outputs["repair-key"], f"obs-ci-sdk-repair-v1-{'a' * 40}-{key}")

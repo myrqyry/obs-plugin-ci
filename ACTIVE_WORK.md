@@ -617,3 +617,43 @@ final implementation. Evidence:
 Local engine SHA256 17f50d82e880ec63a4d12fd078ce11c6e4818a4c2963929485ebfa33753e7fee.
 Current full and producer-rerun results remain pending; no claim of
 new platform, cache-repair or runtime qualification before completion.
+
+## 2026-11-30: hosted producer retry passed; isolate SDK recovery qualification
+
+Retro Effects run 46392759118 attempt 3 completed successfully. Engine
+producer, Linux OBS32 build and collector all green; observed 25/25 CTests,
+36 installed assets. Independent capture_run re-audit confirmed newest
+named package obs-retro-effects-linux-x86_64-obs32.2.0-test-attempt-3
+and receipt SHA256 86853b4c2fe82f4cfb17a6ea3350b3cfbf8beb82a496bd366bb6f588419aabe0.
+Artifact inventory preserves original and attempt-3 engine/package
+bundles plus three separate report artifacts. No overwrite. This is
+actual hosted multi-attempt transport/selection and matching binary
+receipt, not runtime qualification. Evidence retained at
+~/loam/.cache/obs-ci-observations/obs-retro-effects/46392759118/capture-attempt-3/.
+
+The attempt-1 and attempt-3 compiled SDK cache keys differed
+(51d53f15257e3e63eaf7532b7d411a4f22c0d6fbfc29209ffb696606b527e6d3 vs
+c289eb271927b06a84a69eb404f960d35b936c4419b0021ca47d5b7c2162b57b).
+Both cold builds succeeded; no cache hit or repair claim. Actual changed
+fingerprint field is unknown because earlier logs only exposed opaque keys.
+Added a structured OBS_CI_SDK_FINGERPRINT line at the existing key phase;
+no key or verification policy changes. Includes hashes, prefix and tool
+paths, not package DB contents. Real local fingerprint test checks exact
+JSON equality.
+
+Added branch-scoped sdk-recovery-probe.yml, using the existing production
+dependency command, real pinned engine and shared SDK helper, pinned GitHub
+cache save/restore, a unique probe-run-attempt namespace, an invalid
+sentinel seed, preservation of rejected bytes and re-verification of the
+actual rebuilt SDK after restoring the separate repair cache. Same-run
+probe deliberately uses one unchanged environment; not proof of reuse
+across different runners. Normal caller workflows and cache entries remain
+untouched. Workflow static test checks branch/namespace and cache paths,
+dependency parity and recovery boundary. Hosted result must be checked
+before claiming cache repair qualification.
+Validation: 88 local tests passed (22 Rust, 66 Python); pinned toolchain
+fmt/Clippy/build passed; workflow audit and actionlint 1.7.11 passed
+(existing macos-26-intel label exception, shell/pyflakes off). Fixed
+brittle audit count assertion to check exact live file inventory and
+parse coverage. Full-matrix run 46403115189 remains queued for macOS
+Apple Silicon engine; do not generalize prior results.

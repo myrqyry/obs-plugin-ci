@@ -406,6 +406,26 @@ execution attestation is inferred. No network calls, live dashboard
 storage mutation, automatic publication or dependency on a dashboard
 server.
 
+### Diagnose SDK cache misses and qualify recovery
+
+The cache-key phase logs one `OBS_CI_SDK_FINGERPRINT` JSON line after
+caller dependencies are installed. Compare these records between attempts
+to distinguish recipe, exact install prefix, OS, package database or tool
+changes. The hash and reuse policy are unchanged: different fingerprints
+must not share a compiled SDK. The package database digest alone does not
+identify which individual package changed.
+
+The branch-scoped `sdk-recovery-probe.yml` workflow is for controlled
+hosted qualification only. On `ci/sdk-recovery-probe`, it uses a unique
+run/attempt generation, saves a tiny deliberately invalid primary fixture
+in that namespace, restores it through the pinned cache action, invokes
+the real shared Linux SDK recovery path, checks preserved quarantine
+bytes, saves the verified rebuild in the separate repair slot, then
+restores and re-verifies that repair at the original install prefix.
+No production cache namespace is written or deleted. A successful probe
+establishes cache transport and actual SDK recovery on one runner, not
+cross-run environment equivalence, native plugin loading or ABI.
+
 ### Capture and independently re-audit an exact hosted attempt
 
 With an authenticated GitHub CLI, the capture helper combines the manual

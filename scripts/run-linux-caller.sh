@@ -67,6 +67,8 @@ if [[ "$cache" == true ]]; then
         "$CI_OBSCI" sdk-fingerprint "${fingerprint_args[@]}" > "$CI_WORK/sdk-fingerprint.json"
         key=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["cache_key"])' < "$CI_WORK/sdk-fingerprint.json")
         [[ "$key" =~ ^[a-f0-9]{64}$ ]]
+        # Keep the exact fingerprint observable without changing its identity.
+        python3 -c 'import json,sys; print("OBS_CI_SDK_FINGERPRINT " + json.dumps(json.load(sys.stdin), sort_keys=True, separators=(",",":")))' < "$CI_WORK/sdk-fingerprint.json"
         printf 'key=obs-ci-sdk-v1-%s%s-%s\n' "$namespace" "$ENGINE_REVISION" "$key" >> "$GITHUB_OUTPUT"
         printf 'repair-key=obs-ci-sdk-repair-v1-%s%s-%s\n' "$namespace" "$ENGINE_REVISION" "$key" >> "$GITHUB_OUTPUT"
         exit 0

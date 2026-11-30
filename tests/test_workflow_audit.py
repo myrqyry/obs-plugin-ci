@@ -20,7 +20,10 @@ class WorkflowAudit(unittest.TestCase):
     def test_real_workflows(self):
         status, result = audit(ROOT / ".github/workflows")
         self.assertEqual(status, 0, result)
-        self.assertEqual(len(result["parsed"]), 4)
+        expected = {p.name for p in (ROOT / ".github/workflows").iterdir()
+                    if p.is_file() and p.suffix in (".yml", ".yaml")}
+        self.assertEqual(set(result["inventory"]), expected)
+        self.assertEqual(set(result["parsed"]), expected)
         self.assertTrue(result["parse_coverage_complete"])
 
     def test_bad_yaml_and_duplicate_keys_are_not_clean(self):

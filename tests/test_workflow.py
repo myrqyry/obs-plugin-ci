@@ -282,6 +282,29 @@ class Contract(unittest.TestCase):
         self.assertIn("cache-matched-key == ''", restore["if"])
         self.assertNotIn("restore-keys", restore["with"])
 
+    def test_isolated_hosted_sdk_recovery_probe_matches_production_cache_contract(self):
+        path = WORKFLOW.parent / "sdk-recovery-probe.yml"
+        probe = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        self.assertEqual(probe["on"]["push"]["branches"], ["ci/sdk-recovery-probe"])
+        job = probe["jobs"]["probe"]
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/ci/sdk-recovery-probe'")
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        steps = {s.get("name"): s for s in job["steps"]}
+        production = {s.get("name"): s for s in self.steps}
+        self.assertEqual(steps["Install native Linux dependencies"]["run"],
+                         production["Install native Linux dependencies"]["run"])
+        self.assertIn("probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}", steps["Prepare isolated cache identity"]["run"])
+        restore = next(s for s in self.steps if s.get("id") == "linux-sdk-restore")
+        for name in ("Save invalid probe primary", "Restore invalid probe primary",
+                     "Save verified probe repair", "Restore verified probe repair"):
+            step = steps[name]
+            self.assertEqual(step["with"]["path"], restore["with"]["path"])
+            self.assertNotIn("restore-keys", step["with"])
+            self.assertIn("steps.probe-key.outputs.", step["with"]["key"])
+        for name in ("Recover rejected primary", "Verify restored repair"):
+            self.assertIn("--sdk-cache-restore", steps[name]["run"])
+        self.assertIn("steps.recover.outputs.recovered == 'true'", steps["Save verified probe repair"]["if"])
+
     def test_sdk_cache_requires_verified_engine_and_runs_after_dependencies(self):
         pin = "a" * 40
         self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION="", LINUX_SDK_CACHE="true"))
