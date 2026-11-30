@@ -324,6 +324,36 @@ provisioning, caller builds, or publication. No caller needs Rust today.
 Self-CI checks both implementations on all four runner families; hosted
 qualification remains pending. The dependency lockfile is committed.
 
+### Isolated Linux sanitizer qualification
+
+For a caller with an existing CMake/CTest suite, run a separate instrumented
+Debug build in a fresh directory outside the source checkout. For example,
+from the engine checkout:
+
+    python3 scripts/sanitized_ctest.py ../obs-plugin /tmp/obs-starter-asan \
+      --sanitizer address --minimum-tests 3 --cmake-arg=-DENABLE_TESTS=ON \
+      --cmake-arg=-Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs
+
+Repeat using a different unused directory and `--sanitizer thread` for TSan.
+The address mode includes UBSan, with fatal reports and leak detection;
+thread mode is separate. The runner defaults to Clang/Clang++, Ninja and
+Xvfb, accepts explicit SDK and caller feature options, and rejects CMake
+instrumentation overrides. Tests use an isolated home, emit a JUnit receipt,
+and fail on missing, skipped, failed or fewer-than-required tests. It does
+not install, stage, publish or produce a release archive. The caller still
+owns meaningful tests, SDK choice and any non-CTest runtime qualification.
+Prebuilt dependencies such as libobs and Qt are not themselves instrumented.
+
+The Linux engine self-CI exercises real clean and faulty programs (ASan
+use-after-free, UBSan signed overflow and missing/skipped test rejection).
+The TSan race negative control is explicitly enabled via the manual
+`qualify-tsan` input or locally:
+
+    OBS_CI_TEST_TSAN=1 python3 tests/test_sanitized_ctest.py
+
+A sanitizer runtime incompatibility is a failed qualification, not a clean
+report. No default production caller/release path changes.
+
 ### Verified handoff and native inspection
 
     ./target/release/obs-ci handoff /path/to/module-test.zip --public-name public-test.zip

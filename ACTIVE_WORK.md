@@ -812,3 +812,23 @@ digest/layout), CI contract runner updated. Full 93-test suite passed
 before final additive receipt metadata; final code re-ran focused tests
 and all three actual package smoke checks successfully.
 No main publication, release, production pin or cache changes.
+
+## 2026-11-30 — Isolated ASan/UBSan and TSan qualification
+
+Added independent non-distributable Linux CMake/CTest runner, not a second
+SDK or package engine. Fresh out-of-tree build, explicit caller options,
+separate address+undefined and thread instrumentation, isolated test HOME,
+fatal diagnostics, JUnit floor and no skip acceptance. Engine self-CI
+runs real ASan/UBSan negative controls on Linux; manual dispatch can
+require TSan race negative control. Local Clang 18: 7/7 runner fixture
+tests with TSan explicitly enabled, including actual UAF, signed overflow
+and pthread race detection. Actual starter at 087d2a4: both address and
+thread modes 3/3 native CTests (real libobs module load included).
+Streaming Media working checkout after c74705d, with concurrent clock-fault
+development present, address mode 11/11 CTests; no claim for its
+unregistered network smoke or race coverage. Static workflow audit clean,
+5/5 workflow audit tests, 29/29 workflow contracts. Evidence under
+/tmp/obs-sanitizer.ve73wJ (logs/JUnit). Local-only: hosted sanitizer
+qualification, adoption by individual production callers, instrumentation
+of third-party dependencies and broad race coverage remain open. No
+package, live install, hosted dispatch, push or release.
