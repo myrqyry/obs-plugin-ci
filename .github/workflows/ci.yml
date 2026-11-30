@@ -85,4 +85,6 @@ jobs:
       - name: Exercise managed Linux package deployment
         if: runner.os == 'Linux'
         shell: bash
-        run: python tests/test_install_package.py
+        run: |
+          python tests/test_install_package.py
+          python tests/test_build_receipt.py

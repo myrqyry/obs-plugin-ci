@@ -722,3 +722,28 @@ The shared Rust writer and native inspector verify the resulting
 version-specific ZIP. Native compile/package qualification is distinct
 from the caller's required Linux runtime suite. No disabled production
 feature or native runtime pass is implied.
+
+### Opt-in Linux build evidence (local caller)
+
+Set `OBS_CI_BUILD_RECEIPT=true` when invoking the shared
+`scripts/run-linux-caller.sh` with a fresh build directory. This produces
+`caller-work/build-inputs.json` and `caller-work/build-receipt.json` under
+RUNNER_TEMP, separately from the normal verified package and SHA256SUMS.
+The build input snapshot hashes Git index identity and actual tracked
+working-tree bytes, observed SDK tree (including internal links), and
+engine source identity/executable. The final gate refuses changed observed
+inputs, incompatible SDK version or CMake source/SDK selection, missing
+or failed/skipped/duplicate named CTests, and invalid archive checksums or
+native metadata. The receipt records CMake cache/compile-command hashes,
+selected tool executable hashes, JUnit digest and names, and package receipt.
+A local SDK's declared source pin and any observed prior SDK receipt
+are not equivalent to verification by the current shared SDK preparer.
+
+This is evidence from a trusted local build, not a signed attestation or
+a hermetic/reproducible build guarantee. Ignored/untracked source inputs
+and external system dependencies are not fully captured. Submodules,
+unmerged indexes, externally linked SDK files and existing-build reuse
+are intentionally unsupported in this opt-in mode. The receipt hashes
+rather than exports source contents, raw CMake cache or CTest logs.
+Hosted upload/attestation integration is not enabled; normal package
+and collector contracts are unchanged.

@@ -129,6 +129,25 @@ if [[ "$mode" == --sdk-only || "$mode" == --sdk-cache-restore ]]; then
     fi
     exit 0
 fi
+# Build evidence is opt-in and kept outside the archive/collector contract.
+# The caller must use a fresh build tree; an existing build cannot establish
+# a before/after source observation for the earlier compilation.
+evidence="${OBS_CI_BUILD_RECEIPT:-false}"
+[[ "$evidence" == true || "$evidence" == false ]]
+if [[ "$evidence" == true ]]; then
+    [[ -z "${OBS_CI_LOCAL_BUILD:-}" ]]
+    sdk_origin=shared-prepared
+    if [[ "$cache" == true ]]; then
+        sdk_origin=shared-verified-cache
+    elif [[ -n "${OBS_CI_LOCAL_SDK:-}" ]]; then
+        sdk_origin=local-sdk
+    fi
+    evidence_args=(--source "$CI_ROOT" --sdk "$CI_SDK" --engine-root "$engine"
+                   --engine "$CI_OBSCI" --module "$MODULE" --obs-version "$OBS_VERSION"
+                   --sdk-origin "$sdk_origin")
+    python3 "$engine/scripts/build_receipt.py" snapshot "${evidence_args[@]}" \
+        --output "$CI_WORK/build-inputs.json"
+fi
 if [[ -n "${OBS_CI_LOCAL_BUILD:-}" ]]; then
     [[ "${GITHUB_ACTIONS:-}" != true && -n "${OBS_CI_LOCAL_SDK:-}" ]]
     CI_BUILD="$(realpath "$OBS_CI_LOCAL_BUILD")"
@@ -153,3 +172,10 @@ ldd "$module" > "$CI_WORK/dependencies.txt"
 ! grep -q 'not found' "$CI_WORK/dependencies.txt"
 "$CI_OBSCI" pack --stage "$CI_STAGE" --output "$RUNNER_TEMP/plugin-ci" --archive-name "$ARCHIVE"
 "$CI_OBSCI" inspect-module "$RUNNER_TEMP/plugin-ci/$ARCHIVE" --module "$MODULE" --target "$TARGET" --obs-version "$OBS_VERSION"
+
+if [[ "$evidence" == true ]]; then
+    python3 "$engine/scripts/build_receipt.py" receipt "${evidence_args[@]}" \
+        --before "$CI_WORK/build-inputs.json" --build "$CI_BUILD" \
+        --junit "$CI_WORK/ctest.xml" --archive "$RUNNER_TEMP/plugin-ci/$ARCHIVE" \
+        --minimum-tests "$MINIMUM_TESTS" --output "$CI_WORK/build-receipt.json"
+fi

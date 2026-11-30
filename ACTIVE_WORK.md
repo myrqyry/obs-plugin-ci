@@ -892,3 +892,42 @@ expectation to canonical path; added regression also checking samefile.
 All 6 engine-bundle tests passed, including real restore and corrupt latest
 refusal. No engine selection/integrity logic weakened; no hosted rerun or
 publication. Evidence /tmp/obs-ci-alias-{red,green}.log.
+
+## Observed Linux build evidence
+
+Added opt-in OBS_CI_BUILD_RECEIPT=true to the shared Linux shell caller;
+separate local build-inputs.json and build-receipt.json in caller-work.
+Hashes exact tracked source/index bytes, engine source and executable,
+observed SDK installed tree and prior receipt if present. Before/after
+change refusal; validates selected SDK version and CMake source/SDK
+location, records CMake cache/compile-command/tool hashes, checks named
+JUnit cases and shared inspect-module receipt. No signed attestation,
+hermetic build, comprehensive external dependency capture or automatic
+hosted upload. Local SDK receipt observed, not certified by current
+driver. New script deliberately rejects unsupported submodules/external
+links/existing build reuse. Shared package/collector formats unchanged.
+
+RED initial missing evidence implementation; final five Linux tests
+passed, including actual Git mutation, SDK mutation/link/version
+refusal, JUnit failures, real ELF package tamper, repeatable pack and
+Rust/native/legacy source pin parity for 32.2.0/33.0.3. Self CI Linux
+contract step includes tests; workflow audit clean and 29 workflow
+tests passed. No native runner or hosted job dispatched.
+
+Actual end-to-end local starter revision 3ec0970 (clean) with engine
+3ce2373 plus staged receipt implementation (dirty evidence explicitly
+recorded), local OBS32 SDK:
+  /tmp/obs-starter-evidence32.j7JU3d/qualification.log
+  /tmp/obs-starter-evidence32.j7JU3d/caller-work/build-inputs.json
+  /tmp/obs-starter-evidence32.j7JU3d/caller-work/build-receipt.json
+Receipt SHA256 29ce8259f57b38ed947a85558de938355c7a8902f1d21b2b3488d978d7810604.
+10 generator, 3 manifest, 7 dependency cache, 5 native adapter, privacy,
+all 16 real feature subsets, base 5/5 native CTests, real staged load/
+unload and static archive inspection passed. Package SHA256
+e9dcfbe51a1d0d78bd2ad5c058f4d2ff995460c2b23b81d34f6e29eb0d7dbfb8
+byte-identical to independently built previous baseline at
+/tmp/obs-starter-native32.1kUITU/plugin-ci and a fresh actual staged
+repack. This is observed baseline package reproducibility on same
+local environment, not all builds/compilers. Starter subsequent
+native-only planner correction qualified separately at 20982a9.
+No publication or caller pin advancement.
