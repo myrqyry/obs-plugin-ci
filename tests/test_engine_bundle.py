@@ -145,7 +145,7 @@ class EngineBundle(unittest.TestCase):
                            "--artifact-base", base, "--run-attempt", attempt)
             result = select(flat, 4)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(Path(result.stdout), flat / EXE.name)
+            self.assertEqual(Path(result.stdout), (flat / EXE.name).resolve())
             multi = root / "multi"
             multi.mkdir()
             for name in (base, base + "-attempt-2", base + "-attempt-10"):
@@ -162,6 +162,27 @@ class EngineBundle(unittest.TestCase):
             self.assertEqual(Path(result.stdout).parent.name, base + "-attempt-2")
             (multi / (base + "-attempt-02")).mkdir()
             self.assertNotEqual(select(multi, 4).returncode, 0)
+
+    @unittest.skipUnless(platform.system() == "Linux", "Reproduce aliased temporary directory without Windows symlink privileges")
+    def test_selected_engine_path_is_canonical_through_aliased_parent(self):
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real = root / "real"
+            real.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            bundle = alias / "bundle"
+            common = ["--target", TARGET, "--revision", revision]
+            subprocess.run([sys.executable, str(SCRIPT), "pack", *common,
+                            "--binary", str(EXE), "--directory", str(bundle)], check=True, capture_output=True)
+            result = subprocess.check_output([sys.executable, str(SCRIPT), "select", *common,
+                "--directory", str(bundle), "--artifact-base", f"obs-ci-engine-example-example-{revision}-{TARGET}",
+                "--run-attempt", "1"], text=True)
+            # Identical observed failure class as macOS /var vs /private/var and
+            # Windows short/long TEMP path aliases, not an integrity failure.
+            self.assertEqual(Path(result.strip()), (bundle / EXE.name).resolve())
+            self.assertTrue(Path(result.strip()).samefile(bundle / EXE.name))
 
     def test_transport_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as temp:

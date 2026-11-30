@@ -879,3 +879,16 @@ Receipts install32.json, upgrade33.json, rollback32.json and corresponding
 runtime logs in that directory. Dock code linked but no desktop frontend
 exercise in this installer test. No live install, hosted dispatch, push,
 or caller pin changes. Windows/macOS installer execution unqualified.
+
+## 2026-11-30 — Engine transport test path aliases
+
+Actual hosted run 46499513611 failed Windows x64 and Intel macOS
+test_retry_selection_handles_flat_and_multiple_downloads: selector returns
+canonical executable path, expected fixture TEMP used Windows short path
+or macOS /var rather than /private/var. Linux job succeeded; Apple Silicon
+cancelled before steps. Reproduced the same inequality on Linux with a
+symlinked parent using actual pack/select and Rust 1.93.1. Fixed the test
+expectation to canonical path; added regression also checking samefile.
+All 6 engine-bundle tests passed, including real restore and corrupt latest
+refusal. No engine selection/integrity logic weakened; no hosted rerun or
+publication. Evidence /tmp/obs-ci-alias-{red,green}.log.
