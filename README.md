@@ -406,6 +406,29 @@ execution attestation is inferred. No network calls, live dashboard
 storage mutation, automatic publication or dependency on a dashboard
 server.
 
+### Capture and independently re-audit an exact hosted attempt
+
+With an authenticated GitHub CLI, the capture helper combines the manual
+steps above into one read-only operation:
+
+    python3 scripts/capture_run.py --repo OWNER/REPO --run-id RUN_ID --attempt N --output NEW_EVIDENCE_DIRECTORY --engine target/release/obs-ci
+
+The output directory must not exist. It preserves the exact attempt's
+run metadata, artifact inventory, current collector report and Loam
+import. With a trusted local engine, it downloads the selected packages
+by exact names, independently derives the expected matrix, rechecks each
+native receipt and any source payload, and compares the results to the
+hosted report. The local engine's digest is recorded; its revision is
+not assumed equal to the hosted engine pin. No downloaded executable is
+run. Named artifacts must agree with the selected receipt; a flattened
+singleton is resolved only when its eligible name is unambiguous.
+Pending/failed runs and successful runs without an observed collector
+produce status-only records. Omit `--engine` to capture a matching report
+without re-auditing packages. A missing or invalid current report fails
+closed. Partial evidence survives errors, but `capture.json` and the Loam
+import are not emitted before requested checks succeed. This command
+does not schedule, rerun, install, or publish anything.
+
 For isolated real installer testing, snapshot the known old-owned tree and
 the expected-new tree mapped to the installer's destination layout, and
 snapshot the fixture destination before and after the actual installer

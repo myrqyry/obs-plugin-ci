@@ -576,3 +576,44 @@ checkpoint; hosted pilot pins 4c3828f, not this later documentation/export
 commit. Next: broader hosted matrix, named multiple producer attempts,
 actual rejected cache repair and runtime/ABI qualifications before
 general caller rollout.
+
+## 2026-11-30: full-matrix hosted pilot and repeatable evidence capture
+
+Retro Effects isolated pilot worktree workflow-only commit
+bc20f0fc5f59bf90de3582063720d75cd19004b3 expands linux-obs32 to full;
+all other inputs, required paths, tests and shared pin 4c3828f unchanged.
+Pushed only to ci/qualification-collector-pilot and dispatched
+https://github.com/myrqyry/obs-retro-effects/actions/runs/46403115189.
+Observed plan and Linux, Windows, macOS Intel engine jobs successful;
+macOS arm64 engine still queued as of 10:49 UTC. Build matrix and
+collector not yet executed at that observation. No other callers or
+main branches changed. No release.
+
+Separately requested engine-producer-only rerun on previously successful
+run 46392759118, from attempt 2 engine job 141761713218. Attempt 3
+observed in progress; intended dependent build/collector will test
+coexisting immutable engine and package artifact names. Must verify
+actual jobs, artifact inventory, receipt selection and cache logs;
+dispatch is not qualification. No deliberate cache corruption.
+
+Added scripts/capture_run.py: explicit repo/run/attempt, fresh output
+directory, read-only gh CLI metadata/artifact pagination, current
+qualification artifact selection, optional exact selected package download
+and independent Rust plan/native/source re-audit, report comparison,
+local engine digest, Loam import and capture.json completion record.
+Never runs downloaded code, never assumes local engine revision matches
+hosted declaration, rejects stale/ambiguous artifact names and incomplete
+or mismatched current reports. Preserves partial evidence if verification
+fails. Pending and failed runs produce status-only observations.
+
+Four new capture tests use a controlled GitHub boundary and genuine
+native fixture packages; cover pending, destination collision,
+current-report identity, named/singleton selection, receipt replay,
+tampering, missing report and local engine digest. Full pinned Rust 1.93.1
+suite passed (87 tests), fmt/Clippy/build/static audit/diff check passed.
+Actual gh capture + re-audit of run 46392759118 attempt 2 succeeded with
+final implementation. Evidence:
+~/loam/.cache/obs-ci-observations/obs-retro-effects/46392759118/capture-attempt-2-final/
+Local engine SHA256 17f50d82e880ec63a4d12fd078ce11c6e4818a4c2963929485ebfa33753e7fee.
+Current full and producer-rerun results remain pending; no claim of
+new platform, cache-repair or runtime qualification before completion.
