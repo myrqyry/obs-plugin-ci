@@ -657,3 +657,8 @@ fmt/Clippy/build passed; workflow audit and actionlint 1.7.11 passed
 brittle audit count assertion to check exact live file inventory and
 parse coverage. Full-matrix run 46403115189 remains queued for macOS
 Apple Silicon engine; do not generalize prior results.
+Probe candidate 53c4bccf18b6a71df72d18036598476217d67e4e pushed only
+to ci/sdk-recovery-probe, triggered actual hosted run
+https://github.com/myrqyry/obs-plugin-ci/actions/runs/46405180556
+(in progress at 11:00 UTC). Check restore hit, quarantine, recovered=true,
+repair save/hit and recovered=false in logs before claiming success.
