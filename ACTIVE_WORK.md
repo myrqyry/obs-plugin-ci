@@ -708,3 +708,17 @@ hosts), reject invalid selections and preserve legacy contract.
 Full regression suite now 90 local tests (22 Rust, 68 Python), pinned
 fmt/Clippy/build, static audit and diff checks passed. Actionlint passed
 with prior macos-26-intel label exception (shell/pyflakes off).
+Pilot candidate 1d3ef7a4abe9d79a85dd8f9a9d9548b187919c54 pushed only
+to shared ci/qualification-collector-pilot. Retro Effects same-named
+pilot branch workflow-only commit fc4c0925899930bf68c0d29bc799e87f019aee39
+pins it and selects linux-x86_64,windows-x64,macos-x86_64 for both OBS
+versions, retaining 25 required tests and all other inputs. Actual run:
+https://github.com/myrqyry/obs-retro-effects/actions/runs/46429763581
+Dispatched, not yet qualified. Full eight-leg run remains failed due
+to Apple Silicon runner allocation; preserve omitted arm64 scope.
+Original run metadata and actual check annotations retained at
+~/loam/.cache/obs-ci-observations/obs-retro-effects/46403115189/attempt-1/.
+No release, default-branch publication, other caller migration, or
+production cache deletion. Next inspect six-leg results and collector,
+then qualify Apple Silicon separately when runner capacity permits
+(explicit filter with Linux for collector) and source/runtime boundaries.
