@@ -305,6 +305,31 @@ class Contract(unittest.TestCase):
             self.assertIn("--sdk-cache-restore", steps[name]["run"])
         self.assertIn("steps.recover.outputs.recovered == 'true'", steps["Save verified probe repair"]["if"])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux dependency contract")
+    def test_svg_loader_package_is_selected_only_when_available(self):
+        step = next(s for s in self.steps if s.get("name") == "Install native Linux dependencies")
+        script = step["run"].split("# Verify SVG decoding", 1)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, body in {
+                "sudo": '#!/bin/sh\nprintf "%s\\n" "$@" >> "$APT_LOG"\n',
+                "apt-cache": '#!/bin/sh\nprintf "  Candidate: %s\\n" "$SVG_CANDIDATE"\n',
+            }.items():
+                path = root / name
+                path.write_text(body)
+                path.chmod(0o755)
+            for candidate in ("(none)", "6.10.2-2"):
+                log = root / "apt.log"
+                log.write_text("")
+                env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                       "APT_LOG": str(log), "SVG_CANDIDATE": candidate}
+                result = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", script],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = log.read_text().splitlines()
+                self.assertIn("qt6-svg-dev", args)
+                self.assertEqual("qt6-svg-plugins" in args, candidate != "(none)")
+
     def test_sdk_cache_requires_verified_engine_and_runs_after_dependencies(self):
         pin = "a" * 40
         self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION="", LINUX_SDK_CACHE="true"))
