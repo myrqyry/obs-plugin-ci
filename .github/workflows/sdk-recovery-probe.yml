@@ -44,7 +44,12 @@ jobs:
       - name: Install native Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          svg_packages=()
+          # Qt 6.10 splits the QImageReader SVG loader from libqt6svg6.
+          # Noble ships it in libqt6svg6, so only request the split package when available.
+          candidate=$(apt-cache policy qt6-svg-plugins | awk '/Candidate:/ && $2 != "(none)" {print $2}')
+          if [[ -n "$candidate" ]]; then svg_packages+=(qt6-svg-plugins); fi
+          sudo apt-get install -y --no-install-recommends "${svg_packages[@]}" \
             build-essential cmake ninja-build pkg-config curl ca-certificates \
             xvfb xauth libgl1-mesa-dri qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             extra-cmake-modules libsimde-dev uthash-dev uuid-dev \
@@ -53,6 +58,31 @@ jobs:
             libgl-dev libopengl-dev libwayland-dev wayland-protocols \
             libxkbcommon-dev libx11-dev libx11-xcb-dev libxcb1-dev \
             libxcb-xinput-dev libglib2.0-dev zlib1g-dev
+          # Verify SVG decoding through the dynamic image-format plugin, not QSvgRenderer.
+          probe=$(mktemp -d)
+          trap 'rm -rf "$probe"' EXIT
+          cat > "$probe/check.cpp" <<'CPP'
+          #include <QCoreApplication>
+          #include <QDir>
+          #include <QImageReader>
+          #include <QImage>
+          #include <QDebug>
+          int main(int argc, char **argv) {
+              QCoreApplication app(argc, argv);
+              QDir::setSearchPaths("theme", {QCoreApplication::applicationDirPath()});
+              QImageReader reader("theme:pattern.svg");
+              const QImage image = reader.read();
+              if (image.size() != QSize(8, 8) || image.pixelColor(1, 1).alpha() == 0 ||
+                  image.pixelColor(6, 6).alpha() != 0) {
+                  qCritical() << "Qt SVG image-format loader failed:" << reader.errorString()
+                              << "plugin paths:" << QCoreApplication::libraryPaths();
+                  return 1;
+              }
+          }
+          CPP
+          printf '%s\n' '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#908caa" fill-opacity="0.5" d="M0 0h4v8H0z"/></svg>' > "$probe/pattern.svg"
+          c++ -std=c++17 "$probe/check.cpp" -o "$probe/check" $(pkg-config --cflags --libs Qt6Gui)
+          "$probe/check"
       - name: Prepare isolated cache identity
         id: probe-key
         shell: bash
