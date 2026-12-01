@@ -1,0 +1,80 @@
+name: Pinned source formatting
+
+on:
+  workflow_call:
+    inputs:
+      check-cuda:
+        description: Include CUDA .cu and .cuh files in clang-format checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned formatters
+        run: python -m pip install --disable-pip-version-check clang-format==19.1.1 gersemi==0.21.0
+      - name: Check tracked source formatting
+        shell: bash
+        env:
+          CHECK_CUDA: ${{ inputs.check-cuda && 'true' || 'false' }}
+        run: |
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          # All tracked source files, not event-dependent diff guesses.
+          # NUL-delimited names preserve spaces and other legal path bytes.
+          root = Path.cwd().resolve()
+          paths = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          extensions = {".c", ".h", ".cpp", ".hpp", ".m", ".mm"}
+          if os.environ["CHECK_CUDA"] == "true":
+              extensions.update({".cu", ".cuh"})
+          groups = {"clang": [], "cmake": []}
+          for name in paths:
+              if not name:
+                  continue
+              path = Path(os.fsdecode(name))
+              kind = ("clang" if path.suffix in extensions else
+                      "cmake" if path.suffix == ".cmake" or path.name == "CMakeLists.txt" else None)
+              if kind is None:
+                  continue
+              if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+                  sys.exit(f"Unsupported tracked source: {str(path)!r}")
+              groups[kind].append(path)
+          failed = False
+          for kind, files in groups.items():
+              if not files:
+                  continue
+              config = Path(".clang-format" if kind == "clang" else ".gersemirc")
+              if not config.is_file() or config.is_symlink():
+                  print(f"Missing regular root format configuration: {config}", flush=True)
+                  failed = True
+                  continue
+              for path in files:
+                  print(f"Checking {str(path)!r}", flush=True)
+                  arg = "./" + path.as_posix()
+                  if kind == "clang":
+                      result = subprocess.run(["clang-format", "-style=file", "-fallback-style=none", arg],
+                                              stdout=subprocess.PIPE)
+                      bad = result.returncode != 0 or result.stdout != path.read_bytes()
+                  else:
+                      bad = subprocess.run(["gersemi", "--check", arg]).returncode != 0
+                  if bad:
+                      print(f"Formatting required or formatter failed: {str(path)!r}", flush=True)
+                      failed = True
+          print(f"Checked {len(groups['clang'])} C/C++/ObjC/CUDA and {len(groups['cmake'])} CMake files")
+          sys.exit(int(failed))
+          PYTHON

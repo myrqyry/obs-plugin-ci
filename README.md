@@ -4,6 +4,34 @@ A reusable native build matrix and verified test-artifact contract. Derived
 from Streaming Media's successful OBS 32.2.0/33.0.3 matrix, including
 Linux x86_64, Windows x64, macOS Intel and Apple Silicon.
 
+## Shared source formatting
+
+For callers using the OBS template's root `.clang-format` and
+`.gersemirc`, opt into the reusable `format.yml` workflow at a
+qualified immutable shared-CI commit. For example, in a calling job:
+
+```yaml
+  formatting:
+    uses: myrqyry/obs-plugin-ci/.github/workflows/format.yml@<qualified-commit-sha>
+    with:
+      check-cuda: false
+```
+
+Replace the placeholder with the exact 40-character commit SHA; do
+not pin to a moving branch. The workflow provisions clang-format
+19.1.1 and gersemi 0.21.0 from PyPI on Ubuntu, checks every tracked
+C/C++/Objective-C and CMake file against caller configuration, and
+fails on formatter errors or mismatches. CUDA .cu/.cuh coverage is
+explicitly opt-in. This uses NUL-delimited Git file names, including
+names with spaces, rather than an event-dependent changed-file list.
+Untracked build products are ignored; source symlinks and missing
+root format configuration are rejected. The workflow does not edit
+or commit caller source, build the plugin, or require Rust/CUDA.
+It pins formatter versions, not a fully hashed Python dependency
+environment. Existing caller formatting workflows are not automatically
+replaced. Full-tree checks may reveal formatting debt outside a PR;
+qualify the caller before replacing a narrower changed-file gate.
+
 ## Build contract
 
 The calling repository owns its source-specific verification drivers.

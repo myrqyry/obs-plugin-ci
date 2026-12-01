@@ -931,3 +931,25 @@ repack. This is observed baseline package reproducibility on same
 local environment, not all builds/compilers. Starter subsequent
 native-only planner correction qualified separately at 20982a9.
 No publication or caller pin advancement.
+
+## Shared CI publication qualification and formatter workflow
+
+Local main 6f855e6 was seven commits ahead of origin/main 4f0d20e
+(including the remote merge and previously local canonical-path fix,
+sanitizer runner, installer and observed build evidence). Hosted run
+46554402891 failed all three non-Linux jobs on the known canonical
+path comparison already fixed by 3ce2373. Ubuntu passed.
+Requalified accumulated local revision with Rust 1.93.1 fmt/test/
+clippy/build locked offline, all 91 Python contracts passed, including
+explicit OBS_CI_TEST_TSAN=1 and real diagnostic negative controls.
+New reusable format.yml pins clang-format 19.1.1 and gersemi 0.21.0,
+read-only caller checkout, checks all tracked source using NUL-delimited
+paths and caller root configs, no event-diff inference, no editing.
+CUDA .cu/.cuh opt-in. Three executable contract tests use actual
+formatters, including RED missing workflow, unformatted spaces-path
+and CMake, successful repair, untouched untracked source, opt-in CUDA,
+missing config and symlink rejection. Final workflow audit clean,
+30 workflow tests passed, actual starter complete 40 C-family and 25
+CMake file check passed (CUDA disabled). Evidence
+/tmp/obs-ci-upgrade.1RxkT4 and /tmp/obs-ci-format-red.log.
+Hosted qualification remains separate from local Linux tests.

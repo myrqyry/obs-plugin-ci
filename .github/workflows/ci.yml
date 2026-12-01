@@ -45,6 +45,12 @@ jobs:
           python tests/test_run_report.py
           python tests/test_dashboard_export.py
           python tests/test_workflow.py
+      - name: Exercise pinned format workflow
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check clang-format==19.1.1 gersemi==0.21.0
+          python tests/test_format_workflow.py
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup toolchain install 1.93.1 --profile minimal --component rustfmt --component clippy
