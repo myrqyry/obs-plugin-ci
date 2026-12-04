@@ -52,6 +52,28 @@ class RuntimeBoundary(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_audio_plan(path)
 
+    def test_video_plan_validation_and_clear_color(self):
+        from runtime_video import load_video_plan, clear_color
+        good = {"schema": 1, "input": "pattern", "filter": "mirror",
+                "width": 64, "height": 64, "baseline": [[255,0,0,255],[0,255,0,255]],
+                "filtered": [[0,0,255,255],[255,0,0,255]], "tolerance": 8}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "video.json"
+            path.write_text(json.dumps(good))
+            self.assertEqual(load_video_plan(path), good)
+            sentinel = clear_color(good)
+            for color in good["baseline"] + good["filtered"]:
+                self.assertGreater(max(abs(a-b) for a,b in zip(sentinel,color)), good["tolerance"])
+            for invalid in (
+                {**good, "width": 63}, {**good, "height": 1024},
+                {**good, "baseline": [[256,0,0,255],[0,0,0,255]]},
+                {**good, "filtered": good["baseline"]},
+                {**good, "tolerance": 9}, {**good, "filter": "../mirror"},
+            ):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    load_video_plan(path)
+
     def test_lifecycle_plan_validation(self):
         from runtime_lifecycle import load_plan
         spec = {"id": "probe", "defaults": {"level": 4}, "properties": ["level"],
@@ -186,6 +208,51 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertNotEqual(denied.returncode, 0)
             self.assertFalse((bad / "runtime.json").exists())
             self.assertIn("Expected new output IDs not observed", (bad / "runtime.log").read_text())
+
+    @unittest.skipUnless(os.getenv("OBS_CI_REGISTRY_SDK") and sys.platform == "linux",
+                         "explicit real Linux OBS SDK required")
+    def test_real_video_filter(self):
+        sdk = Path(os.environ["OBS_CI_REGISTRY_SDK"]).resolve()
+        engine = ROOT / "target/debug/obs-ci"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            module = root / "stage/video/bin/64bit/video.so"
+            module.parent.mkdir(parents=True)
+            subprocess.run(["cc", "-shared", "-fPIC", "-I", str(sdk / "include/obs"),
+                            "-I", str(sdk / "include"), str(ROOT / "fixtures/runtime-video.c"),
+                            "-L", str(sdk / "lib"), "-lobs", "-o", str(module)], check=True)
+            archive = root / "package/video-test.tar.gz"
+            subprocess.run([str(engine), "pack", "--stage", str(root / "stage"),
+                            "--output", str(archive.parent), "--archive-name", archive.name], check=True, capture_output=True)
+            receipt = json.loads(subprocess.check_output([str(engine), "inspect-module", str(archive),
+                "--module", "video", "--target", "linux-x86_64", "--obs-version", "32.2.0"]))
+            qualification = root / "qualification.json"
+            qualification.write_text(json.dumps({"schema": 1, "scope": "downloaded-package-static-audit",
+                "module": "video", "modules": [{"target": "linux-x86_64", "obs_layout": "32.2.0", "receipt": receipt}]}))
+            plan = root / "plan.json"
+            expected = {"schema": 1, "input": "video_pattern", "filter": "video_mirror",
+                        "width": 64, "height": 64, "baseline": [[255,0,0,255],[0,255,0,255]],
+                        "filtered": [[0,255,0,255],[255,0,0,255]], "tolerance": 0}
+            plan.write_text(json.dumps(expected))
+            cmd = [sys.executable, str(ROOT / "scripts/runtime_smoke.py"), "--archive", str(archive),
+                   "--qualification", str(qualification), "--engine", str(engine),
+                   "--libobs", str(sdk / "lib/libobs.so"), "--module", "video", "--obs-version", "32.2.0",
+                   "--registry-id", "input=video_pattern", "--registry-id", "filter=video_mirror",
+                   "--video-plan", str(plan)]
+            good = root / "good"
+            result = subprocess.run([*cmd, "--output", str(good)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr + ((good / "runtime.log").read_text() if (good / "runtime.log").exists() else ""))
+            report = json.loads((good / "runtime.json").read_text())["video"]
+            self.assertEqual(report["stages"]["baseline"]["sha256_rgba"], report["stages"]["detached"]["sha256_rgba"])
+            self.assertNotEqual(report["stages"]["baseline"]["sha256_rgba"], report["stages"]["filtered"]["sha256_rgba"])
+            self.assertEqual(report["stages"]["filtered"]["max_abs_error"], 0)
+            expected["filtered"][0] = [0,0,255,255]
+            plan.write_text(json.dumps(expected))
+            bad = root / "bad"
+            result = subprocess.run([*cmd, "--output", str(bad)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((bad / "runtime.json").exists())
+            self.assertIn("filtered pixel mismatch", (bad / "runtime.log").read_text())
 
     def test_version_is_exact(self):
         check_version("32.2.0", "32.2.0")

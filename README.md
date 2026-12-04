@@ -883,6 +883,44 @@ capture or playback is requested by the harness. Trusted module
 callbacks may themselves access devices or other resources, so use
 explicitly approved test modules and plans only.
 
+For synchronous offscreen video checks, use `--video-plan` instead of
+--lifecycle-plan or --audio-plan. The explicit libobs library must be
+in an SDK layout with sibling libobs-opengl.so and ../share/obs/libobs
+data. The worker supplies that data directory to libobs's normal
+data search (not an exclusive or verified shader-asset resolver),
+initializes isolated software OpenGL video, and uses private source
+and filter objects. Example for the runtime-video fixture:
+
+```json
+{
+  "schema": 1,
+  "input": "video_pattern",
+  "filter": "video_mirror",
+  "width": 64,
+  "height": 64,
+  "baseline": [[255,0,0,255],[0,255,0,255]],
+  "filtered": [[0,255,0,255],[255,0,0,255]],
+  "tolerance": 0
+}
+```
+
+Dimensions are multiples of four from 16 through 512. The two RGBA
+colors specify the entire left and right halves, not sparse pixel
+probes; every channel of every pixel must satisfy the absolute
+integer tolerance (0–8). The expected filtered image must differ
+from baseline beyond tolerance. A distinct clear color prevents an
+empty draw from passing. Render to an offscreen RGBA texture using
+obs_source_video_render, stage and map the texture, account for
+row stride, and verify baseline/attached/detached images. The receipt
+records observed renderer, dimensions, max error, representative
+colors, full-frame RGBA hashes, graphics module hash and plan hash.
+The broader rendering_verified flag remains false because this is
+a narrow synchronous fixture, not general rendering certification.
+No frontend, actual GPU performance, asynchronous frames, HDR,
+temporal effects or physical device behavior is qualified. No
+automatic workflow gate or caller migration.
+
+
 
 
 

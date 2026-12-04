@@ -1614,3 +1614,40 @@ verified-cache claim. Evidence /tmp/obs-ci-audio-*.log, Windows
 runtime-audio-proof. No normal OBS frontend, install, push, hosted
 run or caller migration. Next offscreen video pixel measurement,
 then structured diagnostic classification.
+
+
+## 2026-12-03 — Deterministic offscreen video readback (#57–63)
+
+Added runtime_video.py and optional --video-plan, mutually exclusive
+with other probe modes. Bounded schema-1 plan specifies newly
+registered video input/filter, dimensions 16–512 multiples of 4,
+explicit left/right RGBA colors for baseline and filtered image,
+integer tolerance 0–8. Expected change must distinguish bypass.
+Explicit sibling SDK OpenGL library and data directory, normal
+libobs shader lookup (not exclusive asset provenance). Isolated
+Xvfb/software OpenGL, private objects, synchronous source rendering
+to GS_RGBA texrender, staged readback with stride, compare every
+channel of all pixels; clear sentinel distinct from all expectations.
+Attachment/detachment checked, hashes/representative colors/errors/
+renderer/plan and graphics module digest recorded. Normal shutdown
+required. Existing broader rendering_verified=false unchanged.
+No asynchronous source, temporal, hardware, HDR, frontend or full
+rendering qualification.
+
+RED actual C video fixture missing option; initial real rendering
+caught incorrect culling and mirror matrix order, corrected both.
+Additional sentinel validation RED/GREEN. Fresh compiled and packaged
+video_pattern/video_mirror on explicit OBS32.2.0 libobs + Mesa
+llvmpipe LLVM20.1.2, 64x64 red/green -> green/red -> red/green.
+All 12288 pixels/49152 channels exact, maximum error zero, both
+baseline/detached frame hashes identical and independently checked
+against expected raster bytes. Deliberate incorrect expected blue
+rejected with error255, no success receipt. Prior SDK environment
+receipt remains invalid due to package_db_sha256 drift; explicit
+runtime and graphics library hashes observed, no cache verification
+claim. 68 regression/contract tests (9 runtime, 2 upgrade, 6 install,
+35 workflow, 5 audit, 6 qualification, 5 parity); static policy zero.
+Evidence /tmp/obs-ci-video-*.log and Windows runtime-video-proof.
+No normal OBS startup, install, push, hosted run or caller migration.
+Next structured runtime logs/error classification and lifecycle
+failure diagnostics; broader runtime qualification remains staged.
