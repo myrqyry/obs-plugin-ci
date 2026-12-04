@@ -559,3 +559,116 @@ pub fn compare_elf_providers(
         imports,
     })
 }
+
+// Version components are compared numerically, with insignificant trailing
+// zeroes removed. Never order version names lexicographically.
+fn numeric_version(value: &str) -> Result<Vec<u32>> {
+    if value.len() > 128 {
+        return Err("Excessive numeric version length".into());
+    }
+    let mut parts = Vec::new();
+    for part in value.split('.') {
+        if parts.len() == 16 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("Invalid numeric version: {value}").into());
+        }
+        parts.push(part.parse::<u32>()?);
+    }
+    while parts.len() > 1 && parts.last() == Some(&0) {
+        parts.pop();
+    }
+    Ok(parts)
+}
+
+#[derive(Serialize)]
+pub struct ElfVersionPolicyReport {
+    schema: u32,
+    runtime_qualified: bool,
+    module: ModuleReceipt,
+    ceilings: std::collections::BTreeMap<String, String>,
+    observed_maxima: std::collections::BTreeMap<String, String>,
+}
+
+pub fn check_elf_versions(
+    path: &Path,
+    module: &str,
+    obs: &str,
+    limits: &[String],
+) -> Result<ElfVersionPolicyReport> {
+    use std::collections::BTreeMap;
+    if limits.is_empty() || limits.len() > 32 {
+        return Err("Supply 1 to 32 explicit version ceilings".into());
+    }
+    let mut ceilings = BTreeMap::new();
+    for limit in limits {
+        let (family, version) = limit.split_once('=').ok_or("Expected FAMILY=VERSION")?;
+        if family.len() > 64
+            || !family
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphabetic)
+            || !family.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(format!("Invalid version family: {family}").into());
+        }
+        if ceilings
+            .insert(
+                family.to_owned(),
+                (version.to_owned(), numeric_version(version)?),
+            )
+            .is_some()
+        {
+            return Err(format!("Duplicate version ceiling: {family}").into());
+        }
+    }
+    let abi = inspect_elf_abi(path, module, obs)?;
+    let mut maxima = BTreeMap::new();
+    let mut failures = BTreeSet::new();
+    for (family, (limit, maximum)) in &ceilings {
+        let prefix = format!("{family}_");
+        let mut observed: Option<(Vec<u32>, String)> = None;
+        for (library, versions) in &abi.version_requirements {
+            for version in versions {
+                let Some(suffix) = version.strip_prefix(&prefix) else {
+                    continue;
+                };
+                let numeric = match numeric_version(suffix) {
+                    Ok(numeric) => numeric,
+                    Err(_) => {
+                        failures.insert(format!("{library}: nonnumeric requirement {version} cannot be checked against {family}={limit}"));
+                        continue;
+                    }
+                };
+                if &numeric > maximum {
+                    failures.insert(format!("{library}: {version} exceeds {family}={limit}"));
+                }
+                if observed.as_ref().is_none_or(|(n, _)| &numeric > n) {
+                    observed = Some((numeric, suffix.to_owned()));
+                }
+            }
+        }
+        if let Some((_, value)) = observed {
+            maxima.insert(family.clone(), value);
+        } else {
+            failures.insert(format!(
+                "No numeric requirements observed for {family}; cannot verify requested ceiling"
+            ));
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "ELF version policy failed: {}",
+            failures.into_iter().collect::<Vec<_>>().join("; ")
+        )
+        .into());
+    }
+    Ok(ElfVersionPolicyReport {
+        schema: 1,
+        runtime_qualified: false,
+        module: abi.module,
+        ceilings: ceilings
+            .into_iter()
+            .map(|(name, (limit, _))| (name, limit))
+            .collect(),
+        observed_maxima: maxima,
+    })
+}

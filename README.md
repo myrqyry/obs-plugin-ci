@@ -574,6 +574,27 @@ interpret its statuses. It does not check relocation types, type
 signatures, transitive dependencies, search order or dlopen/dlsym.
 Advertised capability: compare-elf-providers-v1.
 
+Enforce explicit numeric version ceilings using the inspected GNU
+version requirements (not the version of the build host):
+
+    obs-ci check-elf-versions /path/to/plugin-test.tar.gz --module framerot --obs-version 32.2.0 --max-version GLIBC=2.38 --max-version GLIBCXX=3.4.29
+
+Repeat --max-version for up to 32 case-sensitive FAMILY=VERSION
+constraints. Families are matched by the FAMILY_ prefix of declared
+version requirements; limits compare unsigned dot-separated numeric
+components with trailing zeros ignored. Every requested family must
+have an observed numeric requirement. Unknown/nonnumeric requirements
+in selected families, duplicate constraints, invalid limits and
+exceeded ceilings fail with a diagnostic and no successful JSON.
+Unselected families are not checked. A successful schema-1 report
+includes the unchanged module receipt, requested ceilings and observed
+maxima, with runtime_qualified=false. This strict opt-in policy checks
+declared direct ELF version requirements, not transitive dependencies,
+library availability, actual loadability, or an OS compatibility floor.
+No default ceilings are imposed. Example numbers are not recommended
+deployment baselines. Advertised capability: check-elf-versions-v1.
+
+
 
 
 ### Read-only audit and recovery tools

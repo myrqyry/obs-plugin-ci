@@ -1155,6 +1155,39 @@ unsigned obs_module_ver(void) { return 1; }
     let wrong = compare(&binary);
     assert!(!wrong.status.success());
     assert!(wrong.stdout.is_empty());
+    let ceiling = |limits: &[&str]| {
+        let mut command = cli();
+        command.arg("check-elf-versions").arg(&archive).args([
+            "--module",
+            "example",
+            "--obs-version",
+            "32.2.0",
+        ]);
+        for limit in limits {
+            command.args(["--max-version", limit]);
+        }
+        command.output().unwrap()
+    };
+    let good = ceiling(&["EXAMPLE=1.10", "GLIBC=999.0"]);
+    assert!(good.status.success(), "{good:?}");
+    let policy: serde_json::Value = serde_json::from_slice(&good.stdout).unwrap();
+    assert_eq!(policy["runtime_qualified"], false);
+    assert_eq!(policy["ceilings"]["EXAMPLE"], "1.10");
+    assert_eq!(policy["observed_maxima"]["EXAMPLE"], "1.10");
+    assert_eq!(policy["module"], receipt);
+    for invalid in [
+        vec!["EXAMPLE=1.9"],
+        vec!["EXAMPLE=1.10", "EXAMPLE=2.0"],
+        vec!["EXAMPLE=1..10"],
+        vec!["NO_SUCH_FAMILY=1.0"],
+        vec!["EXAMPLE=1.10.0", "GLIBC=0"],
+    ] {
+        let result = ceiling(&invalid);
+        assert!(!result.status.success(), "{invalid:?}: {result:?}");
+        assert!(result.stdout.is_empty());
+    }
+    let equal = ceiling(&["EXAMPLE=1.10.0"]);
+    assert!(equal.status.success(), "{equal:?}");
     // Change the version-section type without removing the dynamic tag.
     // A missing parser section must not turn into an apparently unversioned ABI.
     let mut damaged = fs::read(&binary).unwrap();
@@ -1181,6 +1214,43 @@ unsigned obs_module_ver(void) { return 1; }
         String::from_utf8_lossy(&incomplete.stderr).contains("Incomplete ELF version metadata")
     );
 
+    // A nonnumeric requirement in a selected family is not a numeric pass.
+    fs::write(&map, "EXAMPLE_PRIVATE { global: example_api; local: *; };").unwrap();
+    assert!(
+        Command::new("cc")
+            .args(["-shared", "-fPIC", "-Wl,-soname,libprovider.so"])
+            .arg(format!("-Wl,--version-script={}", map.display()))
+            .arg(&provider)
+            .arg("-o")
+            .arg(&library)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("cc")
+            .args(["-shared", "-fPIC"])
+            .arg(&source)
+            .arg("-L")
+            .arg(dir.path())
+            .arg("-lprovider")
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    tar_package(
+        &archive,
+        &[("example/bin/64bit/example.so", &fs::read(&binary).unwrap())],
+    );
+    let nonnumeric = ceiling(&["EXAMPLE=999"]);
+    assert!(!nonnumeric.status.success());
+    assert!(nonnumeric.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&nonnumeric.stderr)
+            .contains("nonnumeric requirement EXAMPLE_PRIVATE")
+    );
     let bad = cli()
         .arg("inspect-elf-abi")
         .arg(&archive)

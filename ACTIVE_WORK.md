@@ -1382,3 +1382,32 @@ SDK receipt and checksums retained in Windows elf-abi-proof/providers.
 Logs /tmp/obs-ci-provider-*.log. No OBS changes or push.
 Next: opt-in numeric runtime version policy and Windows PE/Mach-O
 extended reporting, then #47 cross-platform CTest parity.
+
+
+## 2026-12-03 — Explicit numeric ELF version policy (#25–29 continued)
+
+Added check-elf-versions and check-elf-versions-v1 capability, repeatable
+--max-version FAMILY=VERSION (1–32 constraints). Explicit selected
+case-sensitive FAMILY_ prefixes over declared version requirements;
+numeric component comparison with trailing zeros ignored. Fail closed
+on absent family, duplicate/malformed limit, nonnumeric selected
+requirements, or exceeded ceiling; detailed library-specific errors,
+no successful JSON on failure. Separate schema-1 success report binds
+unchanged module receipt, ceilings and observed maxima; runtime_qualified
+false. No default limits or workflow behavior changes. Does not check
+unselected families, transitive dependencies, actual loadability or OS
+compatibility; numbers are user-selected policy, not universal baselines.
+
+RED real linked version fixture missing CLI. GREEN EXAMPLE_1.10 vs
+1.9 rejection, equal trailing-zero version, duplicate/malformed/absent
+family rejection, libc constraint, real EXAMPLE_PRIVATE rejection.
+Actual installed Aftermarket copy accepted at GLIBC 2.38, GLIBCXX
+3.4.29, CXXABI 1.3.9, Qt 6.4 and rejected at all four lower ceilings
+(2.37, 3.4.28, 1.3.8, 6.3) with exact library-specific diagnostics.
+32 Rust tests; pinned Rust1.93.1 fmt/clippy/build locked offline.
+5 parity, 6 qualification, 9 engine bundle, 34 workflow, 5 workflow
+audit and static policy checks passed (local). Evidence
+/tmp/obs-ci-ceiling-*.log and Windows elf-abi-proof/version-policy.
+No install, hosted run, push, or caller migration.
+Next PE and Mach-O extended static reporting; cross-platform CTest
+parity remains separate.

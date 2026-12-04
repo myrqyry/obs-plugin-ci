@@ -149,6 +149,16 @@ enum Command {
         #[arg(long)]
         obs_version: String,
     },
+    /// Enforce explicit numeric ELF version requirement ceilings.
+    CheckElfVersions {
+        archive: PathBuf,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        obs_version: String,
+        #[arg(long = "max-version", required = true)]
+        limits: Vec<String>,
+    },
     /// Compare ELF imports with explicit direct-library providers (static evidence only).
     CompareElfProviders {
         archive: PathBuf,
@@ -342,6 +352,22 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
             println!(
                 "{}",
                 serde_json::to_string(&native::inspect_elf_abi(&archive, &module, &obs_version)?)?
+            );
+        }
+        Command::CheckElfVersions {
+            archive,
+            module,
+            obs_version,
+            limits,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&native::check_elf_versions(
+                    &archive,
+                    &module,
+                    &obs_version,
+                    &limits
+                )?)?
             );
         }
         Command::CompareElfProviders {
