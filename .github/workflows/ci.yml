@@ -63,6 +63,10 @@ jobs:
           for tool in cmake ninja gcc g++ ld ar ranlib pkg-config as strip; do
             test -x "/usr/bin/$tool" || { echo "Missing SDK test tool /usr/bin/$tool" >&2; exit 1; }
           done
+      - name: Exercise Linux SDK dependency observation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python tests/test_sdk_dependencies.py
       - name: Exercise isolated Linux sanitizer diagnostics
         if: runner.os == 'Linux'
         shell: bash

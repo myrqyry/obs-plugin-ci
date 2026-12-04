@@ -1075,3 +1075,34 @@ resolved tool identities retained until build dependency closure
 libraries) is evidenced. No measured cache-hit improvement, hosted
 pilot, push, or caller migration. Next consider dependency inventory
 capture in a real pinned SDK build, then safe opt-in scoped identity.
+
+## 2026-12-03 — Observed dependency inventory (#13, evidence first)
+
+Added scripts/sdk_dependencies.py for a trusted completed Linux
+CMake/Ninja build. Reads stored Ninja dependency records and absolute
+CMake FILEPATH entries; deduplicates paths, counts local paths and
+VALID/STALE records, records external resolved paths, current hashes
+and observation sources. Bounded file/path hashing; missing/unreadable
+or unhashable paths carry explicit status. JSON explicitly non-authoritative
+for cache reuse. Existing conservative fingerprint and receipt unchanged.
+No source/build execution, new workflow inputs or caller migration.
+
+RED actual tiny CMake/Ninja build missing command; GREEN 2/2 real build
+tests, stable repeated observation, external header discovered by both
+channels, mutation changes digest, missing header explicit, empty build
+refused. Actual existing Aftermarket build (not pinned SDK) observed
+143 valid, 0 stale records, 934 external paths (all hashed), 215 local,
+26 cache and 908 Ninja paths. Build metadata verified unchanged.
+Digest f9ea585d4191c890d0a2a90becf662903a462330541ddd35d27a5cee3ff9eba2.
+Evidence /tmp/obs-ci-dependency-evidence.5iMW7a and /tmp/obs-ci-deps-*.log.
+Linux self-CI test wired; workflow contracts 30/30, audit 5/5, format
+3/3 using previously hash-locked venv (initial default PATH lacked
+formatters), static workflow policy zero findings.
+
+Fresh pinned SDK build blocked by only 5.4 GiB free on Linux filesystem
+(existing guard requires 8 GiB). No cleanup, build, push or hosted run.
+Observed inputs are not exhaustive: discovery, absent candidates,
+compiler subprocesses, linker and runtime dependencies need separate
+evidence. Next capture on a fresh pinned SDK when space permits and
+develop package attribution plus closure tests before proposing a new
+opt-in fingerprint. No cache-hit savings claimed.

@@ -776,6 +776,29 @@ algorithm. Equal fingerprints alone do not prove a cache hit: the outer
 key also includes the engine revision and optional generation, and
 restored contents still require full receipt verification.
 
+For research into dependency-scoped fingerprints, inspect a trusted,
+completed CMake/Ninja build without running another build:
+
+    python3 scripts/sdk_dependencies.py /path/to/work/obs-build > sdk-dependencies.json
+
+This Linux-only diagnostic records external paths from Ninja's compiler
+dependency log and absolute CMake FILEPATH cache entries, their resolved
+paths, current SHA-256 hashes and observation sources. Source/build-local
+paths are counted separately; missing, unreadable, oversized and
+non-regular external paths are reported rather than silently hashed.
+The inventory digest covers the external file records. Ninja VALID/STALE
+counts describe the stored dependency records, not proof of current
+compilation freshness. The collector is read-only on normal trusted,
+quiescent build directories and never executes build targets.
+
+The report explicitly declares `cache_authoritative: false`. It is not
+an exhaustive build dependency closure or historical byte attestation:
+CMake discovery directories, failed lookups, linker inputs absent from
+the cache, compiler subprocesses and implicit runtime dependencies may
+be missing. It must not replace the full package database fingerprint.
+Fresh pinned SDK observation still requires a successful SDK build.
+
+
 
 The parent of --work must exist. A fresh preparation checks at least
 8 GiB available before fetching source or creating its workspace, verifies
