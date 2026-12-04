@@ -974,3 +974,134 @@ fn catalog_and_capabilities_preserve_sdk_contracts() {
         assert!(fail.stdout.is_empty());
     }
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn elf_abi_reports_real_versioned_imports_and_search_paths() {
+    let dir = tempdir().unwrap();
+    let provider = dir.path().join("provider.c");
+    let map = dir.path().join("provider.map");
+    let library = dir.path().join("libprovider.so");
+    fs::write(&provider, "int example_api(void) { return 42; }").unwrap();
+    fs::write(&map, "EXAMPLE_1.10 { global: example_api; local: *; };").unwrap();
+    assert!(
+        Command::new("cc")
+            .args(["-shared", "-fPIC", "-Wl,-soname,libprovider.so"])
+            .arg(format!("-Wl,--version-script={}", map.display()))
+            .arg(&provider)
+            .arg("-o")
+            .arg(&library)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let source = dir.path().join("module.c");
+    let binary = dir.path().join("example.so");
+    fs::write(&source, r#"
+extern int example_api(void);
+extern void optional_api(void) __attribute__((weak));
+extern int puts(const char*);
+int obs_module_load(void) { if(optional_api) optional_api(); puts("fixture"); return example_api(); }
+void obs_module_set_pointer(void *p) {}
+unsigned obs_module_ver(void) { return 1; }
+"#).unwrap();
+    assert!(
+        Command::new("cc")
+            .args(["-shared", "-fPIC", "-Wl,-rpath,$ORIGIN/../lib"])
+            .arg(&source)
+            .arg("-L")
+            .arg(dir.path())
+            .arg("-lprovider")
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let archive = dir.path().join("example-test.tar.gz");
+    tar_package(
+        &archive,
+        &[("example/bin/64bit/example.so", &fs::read(&binary).unwrap())],
+    );
+    let result = cli()
+        .arg("inspect-elf-abi")
+        .arg(&archive)
+        .args(["--module", "example", "--obs-version", "32.2.0"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["schema"], 1);
+    assert_eq!(report["runtime_qualified"], false);
+    assert_eq!(report["runpaths"], serde_json::json!(["$ORIGIN/../lib"]));
+    assert_eq!(
+        report["version_requirements"]["libprovider.so"],
+        serde_json::json!(["EXAMPLE_1.10"])
+    );
+    let imports = report["imports"].as_array().unwrap();
+    let api = imports.iter().find(|i| i["name"] == "example_api").unwrap();
+    assert_eq!(api["version"], "EXAMPLE_1.10");
+    assert_eq!(api["version_library"], "libprovider.so");
+    assert_eq!(api["weak"], false);
+    let weak = imports
+        .iter()
+        .find(|i| i["name"] == "optional_api")
+        .unwrap();
+    assert_eq!(weak["weak"], true);
+    assert!(weak["version"].is_null());
+    assert!(
+        imports
+            .iter()
+            .any(|i| i["name"] == "puts" && i["version_library"] == "libc.so.6")
+    );
+    let old = cli()
+        .arg("inspect-module")
+        .arg(&archive)
+        .args([
+            "--module",
+            "example",
+            "--target",
+            "linux-x86_64",
+            "--obs-version",
+            "32.2.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(old.status.success());
+    let receipt: serde_json::Value = serde_json::from_slice(&old.stdout).unwrap();
+    assert_eq!(report["module"], receipt);
+    // Change the version-section type without removing the dynamic tag.
+    // A missing parser section must not turn into an apparently unversioned ABI.
+    let mut damaged = fs::read(&binary).unwrap();
+    let parsed = goblin::elf::Elf::parse(&damaged).unwrap();
+    let section = parsed
+        .section_headers
+        .iter()
+        .position(|h| h.sh_type == goblin::elf::section_header::SHT_GNU_VERNEED)
+        .unwrap();
+    let offset =
+        parsed.header.e_shoff as usize + section * usize::from(parsed.header.e_shentsize) + 4;
+    drop(parsed);
+    damaged[offset..offset + 4].copy_from_slice(&1u32.to_le_bytes());
+    tar_package(&archive, &[("example/bin/64bit/example.so", &damaged)]);
+    let incomplete = cli()
+        .arg("inspect-elf-abi")
+        .arg(&archive)
+        .args(["--module", "example", "--obs-version", "32.2.0"])
+        .output()
+        .unwrap();
+    assert!(!incomplete.status.success(), "{incomplete:?}");
+    assert!(incomplete.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&incomplete.stderr).contains("Incomplete ELF version metadata")
+    );
+
+    let bad = cli()
+        .arg("inspect-elf-abi")
+        .arg(&archive)
+        .args(["--module", "example", "--obs-version", "33.0.1"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(bad.stdout.is_empty());
+}

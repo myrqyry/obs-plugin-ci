@@ -1305,3 +1305,40 @@ locked offline Rust1.93.1, static policy clean. Evidence
 Catalog consolidation partial for other Python fixture/runtime/install
 layout logic. Capabilities are not platform availability promises.
 Next #25–29 static ABI inspection; #47 native CTest parity separately.
+
+
+## 2026-12-03 — Linux ELF ABI evidence (first slice of #25–29)
+
+New opt-in inspect-elf-abi command and inspect-elf-abi-v1 capability.
+Shared archive/layout capture and existing native module validator,
+unchanged inspect-module receipt. Separate schema-1 report of undefined
+global/weak dynamic symbols, GNU version requirements and per-import
+associated version libraries, SONAME, RPATH/RUNPATH. Missing version
+sections advertised by dynamic tags, inconsistent lengths/counts and
+unknown version indices fail closed. Additional 250k symbol and 32 MiB
+import/version string budget (not complete hostile parser bounds).
+No runtime execution, resolver, SDK symbol compatibility claim or
+mandatory gate. Linux x86-64 only; PE/Mach-O extended reports pending.
+
+RED real C linked version-script fixture missing CLI. GREEN fixture
+verifies custom EXAMPLE_1.10 provider, GLIBC puts, unversioned weak
+optional import and RUNPATH, unchanged nested old receipt, missing
+version section refusal. Real OBS32.2.0 pinned SDK C module compiled
+and inspected: 6 imports and libobs.so.30 exactly matched readelf.
+Read-only copy of actual installed Aftermarket binary (module-only
+fixture archive, not distributable) matched readelf for all 2133
+imports (5 weak), symbol versions and 11 direct libraries. Highest
+numeric observed versions GLIBC_2.38, GLIBCXX_3.4.29, CXXABI_1.3.9,
+Qt_6.4; not a complete runtime floor. No OBS start/install changes.
+Reports and small SDK fixture archive preserved on Windows under
+prior evidence directory elf-abi-proof, checksum verified; raw
+Aftermarket copy remains temporary.
+
+32 Rust unit/CLI tests, 5 parity, 6 qualification, 9 engine bundle,
+34 workflow and 5 workflow audit tests passed; pinned Rust fmt/clippy/
+build locked offline, static policy clean. Evidence /tmp/obs-ci-elf-*
+and /dev/shm/obs-ci-elf-proof.ihGqIg. No hosted run, push or caller
+migration. Next version-aware explicit SDK/provider export comparison,
+numeric runtime version policy (opt-in), then PE/Mach-O extended
+reporting and #47 cross-platform CTest parity. Keep diagnostics
+distinct from runtime loadability.

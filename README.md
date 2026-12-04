@@ -529,6 +529,29 @@ linked libraries without executing code. The module inspection limit is
 establish runtime loadability, ABI compatibility, dependency resolution,
 signature validity or the actual OBS version used to build the binary.
 
+For deeper opt-in Linux x86-64 inspection:
+
+    obs-ci inspect-elf-abi /path/to/plugin-test.tar.gz --module framerot --obs-version 32.2.0
+
+The separate schema-1 report embeds the unchanged verified module
+receipt, lists undefined global/weak dynamic symbols, declared GNU
+symbol-version requirements by library, per-import version names and
+associated version libraries, SONAME, RPATH and RUNPATH. Unversioned
+imports have null version/library (not a guessed provider). Weak
+imports are not necessarily required for loading. Incomplete version
+metadata, inconsistent counts and unknown import version indices fail
+closed. The additional report caps dynamic symbol count at 250,000 and
+import/version string accounting at 32 MiB, in addition to the existing
+archive limits. This is not a bound on all parser allocations.
+
+The command advertises `inspect-elf-abi-v1` through capability
+negotiation. It does not run the binary or use ldd, resolve dependencies,
+verify imported symbol availability against a particular SDK, enforce
+a maximum glibc/GLIBCXX version or qualify transitive dependencies.
+It is not enabled as a mandatory workflow gate, and PE/Mach-O extended
+ABI reporting is not implemented yet.
+
+
 ### Read-only audit and recovery tools
 
 Recover a known corrupt source archive without deleting it:

@@ -38,6 +38,7 @@ pub fn load() -> Result<Catalog<'static>, serde_json::Error> {
 const CAPABILITIES: &[&str] = &[
     "archive-audit-v1",
     "catalog-v1",
+    "inspect-elf-abi-v1",
     "inspect-module-v1",
     "matrix-plan-v1",
     "sdk-fingerprint-diff-v1",

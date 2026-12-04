@@ -141,6 +141,14 @@ enum Command {
         #[arg(long)]
         obs_version: String,
     },
+    /// Inspect Linux ELF imports, version requirements and library search paths.
+    InspectElfAbi {
+        archive: PathBuf,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        obs_version: String,
+    },
     /// Verify source archive and payload manifest; optionally compare an actual binary package.
     AuditSource {
         archive: PathBuf,
@@ -314,6 +322,16 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
                     &target,
                     &obs_version
                 )?)?
+            );
+        }
+        Command::InspectElfAbi {
+            archive,
+            module,
+            obs_version,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&native::inspect_elf_abi(&archive, &module, &obs_version)?)?
             );
         }
         Command::AuditSource { archive, binary } => {
