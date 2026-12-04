@@ -1463,3 +1463,56 @@ weak-reference expiry and clean shutdown. Polling the current
 async frame is not exhaustive frame delivery: 59/60 frames were
 observed per tested run. No physical output, network streaming,
 caller audio forwarding, hardware decoding or timing qualification.
+
+### Specialist cached-media wrapper playback probe
+
+The Linux-only manual `fixtures/streaming-cached-media-probe.cpp`
+exercises the retained Streaming Media Source OBS32 package using
+its existing TikTok temporary-MP4 route. No production source or
+provider validation is changed. The deliberately fake extractor
+`fixtures/streaming-cached-extractor.py` is copied only into a fresh
+private test PATH, never installed or shipped in plugin packages.
+It emits synthetic provider metadata and copies a generated local
+MP4. It is not yt-dlp or proof of provider/network compatibility.
+
+Use the same isolated environment and explicitly matching system
+OBS32.2.0 libobs/OpenGL/obs-ffmpeg paths as the idle probe. Verify
+the retained archive and caller module payload, then create a new
+WORK directory (tmpfs with at least 128 MiB free for the caller's
+download disk-space policy). Generate and run the fixture:
+
+```sh
+mkdir -p "$WORK/bin" "$WORK/tmp"
+python3 - "$WORK" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1])
+(p/"video.yuv").write_bytes(
+    ((bytes([64])*32+bytes([192])*32)*64+bytes([128])*2048)*120)
+PY
+ffmpeg -v error -f rawvideo -pixel_format yuv420p -video_size 64x64 -framerate 30 -i "$WORK/video.yuv" -f lavfi -i 'aevalsrc=0.25*sin(2*PI*1000*t)|0.125*sin(2*PI*1000*t):s=48000:d=4' -t 4 -c:v libx264 -preset ultrafast -crf 0 -pix_fmt yuv420p -c:a aac -b:a 192k -threads 1 "$WORK/clip.mp4"
+cp fixtures/streaming-cached-extractor.py "$WORK/bin/yt-dlp"
+printf '#!/bin/sh\nexit 99\n' >"$WORK/bin/deno"
+chmod +x "$WORK/bin/yt-dlp" "$WORK/bin/deno"
+g++ -std=c++17 -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$SDK/include/obs" $(pkg-config --cflags Qt6Core) fixtures/streaming-cached-media-probe.cpp "$LIBOBS" $(pkg-config --libs Qt6Core) -o "$WORK/wrapper"
+for mode in positive bad-host bad-size; do
+  PATH="$WORK/bin:/usr/bin:/bin" TMPDIR="$WORK/tmp" PROBE_MODE="$mode" timeout -k 2 18 xvfb-run -a "$WORK/wrapper" "$CONFIG" "$OBS_DATA" "$OPENGL" "$FFMPEG" "$FFMPEG_DATA" "$CALLER" "$CALLER_DATA" "$mode"
+done
+```
+
+Require WRAPPER_PROBE_PASS and exit zero for all three assertions:
+positive plays/ends with 3900–4100 ms duration, at least 100 rendered
+frames matching the entire 64x64 luma pattern within four levels,
+at least 180000 stereo frames in accepted RMS blocks (left
+0.12–0.23, right 0.05–0.12, ratio 1.7–2.3), no nonfinite audio,
+at most four unmatched audio blocks and weak-reference expiry.
+Negative modes require expected caller error with no observed
+playing state or matching media. Extractor call counts must be
+2/1/2 respectively and no obs-tiktok-* directories may remain.
+Run with an explicitly disposable profile and no actual provider
+extractor in the selected fixture PATH. The GPU conversion flag is
+required for the I420 output readback; software GL remains enforced.
+This is narrow rendered-luma and block-RMS evidence, not exhaustive
+pixel/color/audio waveform or A/V synchronization qualification.
+It covers the combined Streaming Media input, not the dedicated
+Streaming Audio provider path. The fixture does not perform
+network I/O; the native process is not a sandbox.

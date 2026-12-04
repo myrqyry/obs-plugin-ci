@@ -1925,3 +1925,44 @@ Next: caller-specific safe local-media injection or resolver
 fixture via supported API in Streaming Media repository, without
 weakening production URL validation or treating direct FFmpeg
 playback as caller streaming qualification.
+
+## 2026-12-03 — Real cached-media wrapper playback pilot
+
+Existing TikTok bounded temporary-MP4 route provides deterministic
+extractor process seam without changing production code, supported
+URLs, TLS or provider validation. Retained OBS32.2.0 Linux hosted
+Streaming Media package (caller875f6b1, run45566510651) unmodified,
+payload reverified against archive. Matching package-managed
+libobs/OpenGL/obs-ffmpeg, private Xvfb/HOME/XDG/TMPDIR. Added
+specialist fixtures/streaming-cached-media-probe.cpp and
+streaming-cached-extractor.py. Fake yt-dlp only in isolated PATH,
+stub deno never required, synthetic approved TikTok URL/metadata,
+generated 4s lossless H264 luma pattern + AAC stereo tones.
+Actual production metadata parsing, format/host/size validation,
+QProcess download, private MP4 cache, decoder update, parent audio
+handoff, scene output and EOF. No real extractor/network request.
+First positive test returned real audio and EOF but zero matching
+video frames: I420 output setup lacked gpu_conversion=true.
+Changing probe only restored actual expected luma 64/192 under
+Mesa software OpenGL; public-scene diagnostic experiment also
+logged double-destroy warnings, final private scene/source does
+not. Final two positive runs (one strace connect): each 119
+matching 64x64 luma frames (tolerance4), 188/188 accepted stereo
+RMS blocks, 192512 audio frames (AAC padding, not exact PCM
+delivery), final block RMS .123190/.061635, no nonfinite samples,
+4000ms duration, playing/ended, weak expiry and clean shutdown.
+Wrong host rejected before download (1 extractor call); wrong
+declared size rejected after download (2 calls), both expected
+error without matching video/audio or playing. Positive 2 calls.
+No temporary obs-tiktok directories remain. Traced connects only
+AF_UNIX X11, not network isolation proof. VAAPI initialization
+still probes hardware and logs unsupported AV1 encoder.
+Manual specialist verification, no generic gate, no new caller
+production code, installed plugin modifications or push. Evidence
+Windows streaming-cached-media-proof, including failed initial
+video measurement. Dedicated Streaming Audio playback, actual
+provider network/extractor behavior, waveform accuracy, exhaustive
+frame delivery, A/V sync, seek/recovery and current caller HEAD
+remain unqualified. Next: choose controlled seek/pause/restart
+cases for cached clip and then opt-in native hosted pilot when
+authorized; preserve prior qualification scope.
