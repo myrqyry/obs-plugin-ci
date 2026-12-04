@@ -2078,3 +2078,23 @@ adapter pilot needed for new engine/cache/collector gates. No
 claim all 31 prior engine changes qualified. No push or branch
 created in either repository, existing untracked caller pycache
 untouched. Await explicit publication authorization.
+
+## 2026-12-03 — Authorized isolated hosted qualification launched
+
+User explicitly authorized the two isolated pushes. Actions enabled,
+both repositories public; billing endpoint returned 404/missing user
+scope, no auth scopes changed and eligibility remains unconfirmed.
+Published shared ci/qualification-pilot at exact approved workflow
+pin 82f5fd2fd93769d415d9450017ffea1ada2a7486. Caller branch created
+in separate worktree from b14e2a2; pilot-only workflow commit
+177dfac91e78e01082bc5c305be5fbfe254e4f71 pushed to matching branch.
+Verified remote refs: default shared main d6f3a2e, caller master
+758661f unchanged. No PR, release, cache mutation or wider migration.
+Caller hosted run47264390198:
+https://github.com/myrqyry/streaming-media-source/actions/runs/47264390198
+Initially queued; no hosted pass yet. Next inspect actual job
+conclusions and steps, download exact artifact on success and audit
+against the selected module/OBS layout; isolated runtime probes
+before expanding qualification. If blocked/fails inspect reason,
+do not automatically rerun. Local caller worktree at path recorded
+in /tmp/obs-ci-hosted-launch.path (tmpfs); branch commits durable.
