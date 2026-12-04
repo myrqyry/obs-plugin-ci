@@ -722,6 +722,40 @@ fn sdk_fingerprint_tracks_recipe_and_install_prefix() {
         run("legacy-core", &dir.path().join("b"))["cache_key"]
     );
     assert_eq!(a["cache_key"].as_str().unwrap().len(), 64);
+    let before = dir.path().join("before.json");
+    let after = dir.path().join("after.json");
+    fs::write(&before, serde_json::to_vec(&a).unwrap()).unwrap();
+    let compare = |candidate: &serde_json::Value| {
+        fs::write(&after, serde_json::to_vec(candidate).unwrap()).unwrap();
+        cli()
+            .arg("sdk-fingerprint-diff")
+            .arg(&before)
+            .arg(&after)
+            .output()
+            .unwrap()
+    };
+    let same = compare(&a);
+    assert!(same.status.success(), "{same:?}");
+    let report: serde_json::Value = serde_json::from_slice(&same.stdout).unwrap();
+    assert_eq!(report["same_fingerprint"], true);
+    assert_eq!(report["changed"], serde_json::json!([]));
+    let b = run("streaming-minimal", &dir.path().join("b"));
+    let different = compare(&b);
+    assert!(different.status.success(), "{different:?}");
+    let report: serde_json::Value = serde_json::from_slice(&different.stdout).unwrap();
+    assert_eq!(report["same_fingerprint"], false);
+    assert_eq!(
+        report["changed"],
+        serde_json::json!(["recipe_sha256", "work"])
+    );
+    assert_eq!(report["before_cache_key"], a["cache_key"]);
+    assert_eq!(report["after_cache_key"], b["cache_key"]);
+    let mut tampered = b;
+    tampered["work"] = serde_json::json!("/different");
+    let invalid = compare(&tampered);
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("fingerprint digest mismatch"));
 }
 
 #[test]

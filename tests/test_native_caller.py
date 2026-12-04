@@ -101,6 +101,20 @@ class NativeCallerTests(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((invalid / "caller-work").exists())
+            # A valid but different planned fingerprint must fail before any
+            # restored SDK can be used, and explain the actual changed field.
+            planned = work / "sdk-fingerprint.json"
+            original = planned.read_bytes()
+            other_recipe = subprocess.check_output([str(binary), "sdk-fingerprint", "--obs-version", "32.2.0",
+                            "--recipe", "streaming-minimal", "--work", str(work / "obs")])
+            planned.write_bytes(other_recipe)
+            rejected = subprocess.run([*cmd, "--sdk-only"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("recipe_sha256", rejected.stderr)
+            self.assertFalse((work / "unexpected-build").exists())
+            self.assertFalse((work / "obs").exists())
+            self.assertEqual(planned.read_bytes(), other_recipe)
+            planned.write_bytes(original)
             # A partial restored cache must fail closed before compiling a plugin.
             (work / "obs/sdk").mkdir(parents=True)
             (work / "obs/SDK-RECEIPT.json").write_text("{}")

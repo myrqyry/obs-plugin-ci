@@ -233,7 +233,8 @@ mod tests {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Fingerprint {
     schema: u32,
     recipe_sha256: String,
@@ -242,6 +243,90 @@ pub struct Fingerprint {
     package_db_sha256: String,
     tools: BTreeMap<String, String>,
     cache_key: String,
+}
+
+impl Fingerprint {
+    fn computed_key(&self) -> Result<String> {
+        let mut input = self.clone();
+        input.cache_key.clear();
+        Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&input)?)))
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.schema != 1 {
+            return Err("Unsupported SDK fingerprint schema".into());
+        }
+        if self.computed_key()? != self.cache_key {
+            return Err("SDK fingerprint digest mismatch".into());
+        }
+        Ok(())
+    }
+
+    fn changes(&self, after: &Self) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (field, differs) in [
+            ("schema", self.schema != after.schema),
+            ("recipe_sha256", self.recipe_sha256 != after.recipe_sha256),
+            ("work", self.work != after.work),
+            ("os_sha256", self.os_sha256 != after.os_sha256),
+            (
+                "package_db_sha256",
+                self.package_db_sha256 != after.package_db_sha256,
+            ),
+        ] {
+            if differs {
+                changed.push(field.to_owned());
+            }
+        }
+        let names: std::collections::BTreeSet<_> =
+            self.tools.keys().chain(after.tools.keys()).collect();
+        for name in names {
+            if self.tools.get(name) != after.tools.get(name) {
+                changed.push(format!("tools.{name}"));
+            }
+        }
+        if changed.is_empty() && self.cache_key != after.cache_key {
+            changed.push("cache_key".into());
+        }
+        changed
+    }
+}
+
+#[derive(Serialize)]
+pub struct FingerprintDiff {
+    schema: u32,
+    same_fingerprint: bool,
+    before_cache_key: String,
+    after_cache_key: String,
+    changed: Vec<String>,
+}
+
+/// Compare saved fingerprints without consulting or modifying the host SDK.
+pub fn fingerprint_diff(before: &Path, after: &Path) -> Result<FingerprintDiff> {
+    fn read(path: &Path) -> Result<Fingerprint> {
+        const MAX: u64 = 64 * 1024;
+        let meta = fs::symlink_metadata(path)?;
+        if !meta.is_file() || meta.len() > MAX {
+            return Err("SDK fingerprint must be a regular file of at most 64 KiB".into());
+        }
+        let mut bytes = Vec::new();
+        File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX {
+            return Err("SDK fingerprint size limit exceeded".into());
+        }
+        let fp: Fingerprint = serde_json::from_slice(&bytes)?;
+        fp.validate()?;
+        Ok(fp)
+    }
+    let before = read(before)?;
+    let after = read(after)?;
+    Ok(FingerprintDiff {
+        schema: 1,
+        same_fingerprint: before == after,
+        changed: before.changes(&after),
+        before_cache_key: before.cache_key,
+        after_cache_key: after.cache_key,
+    })
 }
 
 fn hash_file(path: &Path) -> Result<String> {
@@ -309,8 +394,43 @@ pub fn fingerprint(plan: &Plan, work: &Path) -> Result<Fingerprint> {
         tools,
         cache_key: String::new(),
     };
-    result.cache_key = format!("{:x}", Sha256::digest(serde_json::to_vec(&result)?));
+    result.cache_key = result.computed_key()?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn differences_report_each_changed_component_and_tool_deterministically() {
+        let before = Fingerprint {
+            schema: 1,
+            recipe_sha256: "recipe".into(),
+            work: "/sdk".into(),
+            os_sha256: "os".into(),
+            package_db_sha256: "packages".into(),
+            tools: BTreeMap::from([("gcc".into(), "old".into()), ("ld".into(), "old".into())]),
+            cache_key: String::new(),
+        };
+        let mut after = before.clone();
+        after.os_sha256 = "changed".into();
+        after.package_db_sha256 = "changed".into();
+        after.tools.insert("gcc".into(), "new".into());
+        after.tools.remove("ld");
+        after.tools.insert("ninja".into(), "new".into());
+        assert_eq!(
+            before.changes(&after),
+            [
+                "os_sha256",
+                "package_db_sha256",
+                "tools.gcc",
+                "tools.ld",
+                "tools.ninja"
+            ]
+        );
+        assert!(before.changes(&before).is_empty());
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -408,10 +528,15 @@ pub fn verify_installed(plan: &Plan, work: &Path) -> Result<InstalledReceipt> {
         return Err("SDK receipt must be a regular file".into());
     }
     let expected: InstalledReceipt = serde_json::from_reader(File::open(path)?)?;
-    let actual = installed_receipt(plan, fp)?;
-    if expected.fingerprint != actual.fingerprint {
-        return Err("SDK receipt mismatch: environment or install prefix changed".into());
+    expected.fingerprint.validate()?;
+    if expected.fingerprint != fp {
+        return Err(format!(
+            "SDK receipt mismatch: environment or install prefix changed: {}",
+            expected.fingerprint.changes(&fp).join(", ")
+        )
+        .into());
     }
+    let actual = installed_receipt(plan, fp)?;
     if expected.entries != actual.entries {
         for (name, entry) in &expected.entries {
             match actual.entries.get(name) {
@@ -557,8 +682,13 @@ pub fn prepare(plan: &Plan, cache: &Path, work: &Path, jobs: u16) -> Result<Inst
         .join(format!("obs-studio-{}", plan.recipe.obs_version));
     build_sdk(plan, &fp.work, &source, jobs)?;
     // A package-manager change during a build must invalidate the result.
-    if fingerprint(plan, &fp.work)? != fp {
-        return Err("SDK environment changed during compilation".into());
+    let after = fingerprint(plan, &fp.work)?;
+    if after != fp {
+        return Err(format!(
+            "SDK environment changed during compilation: {}",
+            fp.changes(&after).join(", ")
+        )
+        .into());
     }
     seal_installed(plan, fp)
 }
@@ -683,7 +813,12 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/obs-frontend-apiConfig.cmake" DESTINA
         assert_eq!(prepare(&plan, &unused_cache, &work, 4).unwrap(), receipt);
         assert!(!unused_cache.exists());
         let different = super::plan("32.2.0", "streaming-minimal").unwrap();
-        assert!(verify_installed(&different, &work).is_err());
+        assert!(
+            verify_installed(&different, &work)
+                .unwrap_err()
+                .to_string()
+                .contains("recipe_sha256")
+        );
         let sdk = work.join("sdk");
         let added = sdk.join("unexpected");
         fs::write(&added, "unexpected").unwrap();

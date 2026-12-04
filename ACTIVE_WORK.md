@@ -1051,3 +1051,27 @@ Evidence /tmp/obs-ci-lock-official.uE7SEL. Native Windows/macOS execution,
 CPython 3.11 formatter execution and hosted CI not qualified here.
 Next #13/#83 SDK fingerprint diagnostics; no caller pin migration,
 publication or automatic release.
+
+## 2026-12-03 — Explainable SDK fingerprint differences (#83)
+
+Added sdk-fingerprint-diff before.json after.json: offline bounded
+schema-1 record comparison, self-digest validation, deterministic
+changed-field/tool names and both keys. Same fingerprint hash algorithm,
+no new dependencies, no outer cache namespace change. Installed receipt
+checks validate fingerprint before tree inventory; build-time environment
+drift and Linux driver preflight/recovery report components and fail
+closed. Driver preserves observed record alongside original rather
+than replacing the planned fingerprint. Diff is diagnostic, not trust
+or proof of cache hit; engine revision/generation are external keys.
+
+RED real CLI missing command and Linux driver silent on valid different
+recipe record. GREEN 10 unit + 20 CLI tests, including actual CMake
+install/restore/mutation fixture; native caller 7/7, parity 5/5,
+qualification 6/6, managed install 6/6, fmt/clippy/build and static
+workflow audit clean. Evidence /tmp/obs-ci-fp-*.log.
+Scope #13 remains intentionally conservative: full dpkg status and
+resolved tool identities retained until build dependency closure
+(including CMake discovery, compiler internals, system headers and
+libraries) is evidenced. No measured cache-hit improvement, hosted
+pilot, push, or caller migration. Next consider dependency inventory
+capture in a real pinned SDK build, then safe opt-in scoped identity.

@@ -760,6 +760,22 @@ compiled SDK or plugin caller is migrated by these commands.
     ./target/release/obs-ci sdk-fingerprint --obs-version 32.2.0 --recipe legacy-core --work /path/to/new-work
     ./target/release/obs-ci sdk-prepare --obs-version 32.2.0 --recipe legacy-core --cache /path/to/source-cache --work /path/to/new-work
     ./target/release/obs-ci sdk-verify-installed --obs-version 32.2.0 --recipe legacy-core --work /path/to/new-work
+    ./target/release/obs-ci sdk-fingerprint-diff before.json after.json
+
+Compare saved schema-1 fingerprint JSON (including the
+`OBS_CI_SDK_FINGERPRINT` JSON records printed during cache preparation)
+with the read-only diff command. It reports equality, both cache keys
+and changed field names, including individual tools. Input records
+must have matching internally computed digests; this is consistency
+checking, not authentication. The comparison succeeds even when
+fingerprints differ; invalid records fail. The Linux driver reports
+the same diagnostic before refusing a changed preparation environment,
+and installed SDK verification names mismatched fields before scanning
+the installed tree. No change to the existing fingerprint or cache-key
+algorithm. Equal fingerprints alone do not prove a cache hit: the outer
+key also includes the engine revision and optional generation, and
+restored contents still require full receipt verification.
+
 
 The parent of --work must exist. A fresh preparation checks at least
 8 GiB available before fetching source or creating its workspace, verifies

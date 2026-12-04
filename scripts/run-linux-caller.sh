@@ -75,8 +75,19 @@ if [[ "$cache" == true ]]; then
     fi
     # The dependencies were installed before computing the cache key. Do not
     # mutate the environment between fingerprint validation and SDK reuse.
-    current=$("$CI_OBSCI" sdk-fingerprint "${fingerprint_args[@]}")
-    [[ "$current" == "$(cat "$CI_WORK/sdk-fingerprint.json")" ]]
+    verify_planned_fingerprint() {
+        local current
+        current=$("$CI_OBSCI" sdk-fingerprint "${fingerprint_args[@]}") || return 1
+        if [[ "$current" != "$(cat "$CI_WORK/sdk-fingerprint.json")" ]]; then
+            echo "SDK environment changed since cache-key preparation" >&2
+            local observed
+            observed=$(mktemp "$CI_WORK/sdk-observed.XXXXXX.json") || return 1
+            printf '%s\n' "$current" > "$observed"
+            "$CI_OBSCI" sdk-fingerprint-diff "$CI_WORK/sdk-fingerprint.json" "$observed" >&2 || true
+            return 1
+        fi
+    }
+    verify_planned_fingerprint
     if [[ -e "$sdk_work" ]]; then
         echo "Verifying restored SDK and exact environment"
     else
@@ -93,7 +104,7 @@ if [[ "$cache" == true ]]; then
         if [[ "$mode" == --sdk-cache-restore && "$restored" == true ]]; then
             # Only this workflow phase may recover a rejected cache. Do not
             # trust or repair any of its bytes, and never remove user data.
-            [[ "$("$CI_OBSCI" sdk-fingerprint "${fingerprint_args[@]}")" == "$(cat "$CI_WORK/sdk-fingerprint.json")" ]]
+            verify_planned_fingerprint
             quarantine=$(mktemp -d "$CI_WORK/rejected-sdk.XXXXXX")
             rmdir "$quarantine"
             mv -T -- "$sdk_work" "$quarantine"

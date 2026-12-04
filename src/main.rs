@@ -80,6 +80,8 @@ enum Command {
         #[arg(long)]
         work: PathBuf,
     },
+    /// Compare two saved SDK fingerprint JSON files; report changed components.
+    SdkFingerprintDiff { before: PathBuf, after: PathBuf },
     /// Prepare a new pinned SDK, or verify an existing completed workspace.
     SdkPrepare {
         #[arg(long)]
@@ -223,6 +225,12 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
                     &sdk::plan(&obs_version, &recipe)?,
                     &work
                 )?)?
+            );
+        }
+        Command::SdkFingerprintDiff { before, after } => {
+            println!(
+                "{}",
+                serde_json::to_string(&sdk::fingerprint_diff(&before, &after)?)?
             );
         }
         Command::SdkPrepare {
