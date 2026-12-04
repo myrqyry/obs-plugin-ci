@@ -1891,3 +1891,37 @@ Windows streaming-idle-proof, including unsuccessful trace.
 Next: reproduce broad trace timeout with precise phase markers and
 separate real local-file decoder playback fixture; do not conflate
 idle source lifecycle with streaming or resolver correctness.
+
+## 2026-12-03 — Real local FFmpeg decoder playback evidence
+
+Reproduced previous idle experiment with phase-marked probe and
+full strace network tracing in a new private environment; exit0,
+both caller source types released and clean shutdown. Initial
+timeout did not recur; no causal diagnosis or fix claimed.
+Previous trace showed repeated local X11 recvmsg, not evidence
+of Internet streaming. Kept both original and latest evidence.
+
+Added specialist fixtures/ffmpeg-local-decoder-probe.c and
+reproduction instructions. Actual package-managed OBS32.2.0
+libobs/OpenGL/obs-ffmpeg, exact version and SHA256 identities,
+software OpenGL, audio48k stereo, fresh local generated FFV1/I420
+64x64 30fps + PCM s16 stereo Matroska 2s. Independent ffmpeg
+decode matched original YUV and PCM bytes. Direct ffmpeg_source
+(no Streaming Media wrapper or URL resolver), source audio callback
+checks L=0.25 R=-0.125 within 1e-5, async frame polling verifies
+Y=64/192 left/right and U/V=128 in every observed frame; minimum
+45 distinct increasing timestamps (not exhaustive decode delivery).
+Require exactly 96000 audio frames, 2000ms duration, playing and
+ended states, weak expiry and normal shutdown. Three final runs
+59/60 observed frames, zero wrong plane values and zero bad audio,
+94 audio blocks, 96000 stereo frames each. Wrong luma63 negative
+control rejects 120832 plane mismatches, no success marker. All
+compiled with warnings-as-errors except deprecated OBS data-path
+API. No physical output, hardware decoding/performance or caller
+media forwarding/network qualification. FFmpeg init can probe
+hardware. No generic runtime mode or workflow changed. Evidence
+Windows ffmpeg-local-decoder-proof. Prior SDK cache drift unchanged.
+Next: caller-specific safe local-media injection or resolver
+fixture via supported API in Streaming Media repository, without
+weakening production URL validation or treating direct FFmpeg
+playback as caller streaming qualification.

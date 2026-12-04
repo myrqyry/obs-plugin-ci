@@ -1431,3 +1431,35 @@ must fail before caller creation. No URL is submitted. This is not a
 sandbox or playback test; FFmpeg initialization can probe hardware.
 The earlier full network-syscall trace timed out; narrower tracing
 and untraced repetitions passed. No claim of stress qualification.
+
+### Specialist local FFmpeg decoder probe
+
+The separate `fixtures/ffmpeg-local-decoder-probe.c` exercises the
+actual OBS 32.2.0 ffmpeg_source directly, not the Streaming Media
+Source URL resolver. Generate a deterministic two-second fixture in
+a new temporary working directory:
+
+```sh
+python3 - "$WORK" <<'PY'
+import pathlib, sys, struct
+p = pathlib.Path(sys.argv[1])
+(p/"video.yuv").write_bytes(
+    ((bytes([64])*32+bytes([192])*32)*64+bytes([128])*2048)*60)
+(p/"audio.pcm").write_bytes(struct.pack("<hh",8192,-4096)*96000)
+PY
+ffmpeg -v error -f rawvideo -pixel_format yuv420p -video_size 64x64 -framerate 30 -i "$WORK/video.yuv" -f s16le -ar 48000 -ac 2 -i "$WORK/audio.pcm" -c:v ffv1 -c:a pcm_s16le -threads 1 "$WORK/media.mkv"
+cc -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$SDK/include/obs" fixtures/ffmpeg-local-decoder-probe.c "$LIBOBS" -o "$WORK/decoder"
+timeout -k 2 15 xvfb-run -a "$WORK/decoder" "$CONFIG" "$OBS_DATA" "$OPENGL" "$FFMPEG" "$FFMPEG_DATA" "$WORK/media.mkv" 64
+```
+
+Use the same isolated environment and explicit matching library
+paths as the idle probe. Require exit zero and DECODER_PROBE_PASS.
+The last argument is the expected left-half luma; 63 instead of 64
+is the negative control and must exit nonzero. The probe verifies
+all observed I420 plane values, at least 45 distinct increasing
+frame timestamps, exactly 96000 stereo audio frames within 1e-5
+absolute sample tolerance, playing/ended states, 2000 ms duration,
+weak-reference expiry and clean shutdown. Polling the current
+async frame is not exhaustive frame delivery: 59/60 frames were
+observed per tested run. No physical output, network streaming,
+caller audio forwarding, hardware decoding or timing qualification.
