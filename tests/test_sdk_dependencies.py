@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -147,6 +148,75 @@ class DependencyEvidence(unittest.TestCase):
                 str(ROOT / "scripts/sdk_dependency_packages.py"), str(inventory)]))
             self.assertEqual(attributed["counts"]["attributed"], 1)
             self.assertEqual(attributed["counts"]["unattributed"], 1)
+
+    def test_role_evidence_preserves_unknowns_and_negative_lookups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+            logs.mkdir()
+            scratch = root / "scratch"
+            scratch.mkdir()
+            path = root / "input.h"
+            path.write_text("fixture")
+            absent = root / "absent.h"
+            (logs / "trace.123").write_text(
+                f'openat(AT_FDCWD, "{path}", O_RDONLY) = 3<{path}>\n'
+                'execve("/usr/bin/gcc", ["gcc"], 0x1) = 0\n'
+                f'openat(AT_FDCWD, "{path}", O_RDONLY|O_CLOEXEC) = 3<{path}>\n'
+                f'openat(AT_FDCWD, "{absent}", O_RDONLY) = -1 ENOENT (No such file or directory)\n'
+                'execve("/usr/bin/pkg-config", ["pkg-config"], 0x1) = 0\n'
+                f'openat(AT_FDCWD, "{path}", O_RDWR) = 3<{path}>\n'
+                f'openat(AT_FDCWD, "{absent}", O_RDONLY) = -1 ENOTDIR (Not a directory)\n'
+                'execve("relative", ["relative"], 0x1) = 0\n'
+                f'openat(AT_FDCWD, "{path}", O_WRONLY) = 3<{path}>\n'
+                'openat(AT_FDCWD, "relative.h", O_RDONLY) = -1 ENOENT (No such file or directory)\n')
+            command = [sys.executable, str(ROOT / "scripts/sdk_dependency_trace.py"),
+                       str(logs), "--exclude-root", str(scratch), "--roles"]
+            run = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertFalse(result["cache_authoritative"])
+            observed = next(e for e in result["external_files"] if e["path"] == str(path))
+            self.assertEqual(observed["open_roles"], {
+                "compiler": ["read-only"], "discovery": ["read-write"],
+                "unknown": ["read-only", "write-only"]})
+            missing = result["negative_open_candidates"]
+            self.assertEqual(len(missing), 1)
+            self.assertEqual(missing[0]["path"], str(absent))
+            self.assertEqual(missing[0]["roles"], {"compiler": ["ENOENT"], "discovery": ["ENOTDIR"]})
+            self.assertEqual(result["role_counters"]["unresolved_negative_open"], 1)
+            self.assertEqual(result, json.loads(subprocess.check_output(command)))
+
+    @unittest.skipUnless(shutil.which("strace"), "strace unavailable")
+    def test_new_search_candidate_changes_real_compiler_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            early, late, scratch, logs = (root / n for n in ("early", "late", "scratch", "logs"))
+            for path in (early, late, scratch, logs):
+                path.mkdir()
+            source = scratch / "probe.c"
+            source.write_text('#include <choice.h>\nint main(void){return CHOICE;}\n')
+            original = late / "choice.h"
+            original.write_text("#define CHOICE 7\n")
+            executable = scratch / "probe"
+            command = ["/usr/bin/gcc", "-I", str(early), "-I", str(late),
+                       str(source), "-o", str(executable)]
+            traced = subprocess.run(["strace", "-ff", "-qq", "-yy", "-s", "4096",
+                                     "-e", "trace=open,openat,openat2,execve,execveat",
+                                     "-o", str(logs / "trace"), *command], capture_output=True, text=True)
+            self.assertEqual(traced.returncode, 0, traced.stderr)
+            self.assertEqual(subprocess.run([str(executable)]).returncode, 7)
+            result = subprocess.check_output([sys.executable, str(ROOT / "scripts/sdk_dependency_trace.py"),
+                        str(logs), "--exclude-root", str(scratch), "--roles"])
+            report = json.loads(result)
+            self.assertIn(str(original), {e["path"] for e in report["external_files"]})
+            candidate = early / "choice.h"
+            self.assertIn(str(candidate), {e["path"] for e in report["negative_open_candidates"]})
+            before = hashlib.sha256(original.read_bytes()).hexdigest()
+            candidate.write_text("#define CHOICE 9\n")
+            subprocess.run(command, check=True, capture_output=True)
+            self.assertEqual(subprocess.run([str(executable)]).returncode, 9)
+            self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(), before)
 
     def test_unbuilt_or_non_ninja_directory_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

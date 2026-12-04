@@ -828,6 +828,21 @@ the full process tree includes preparation overhead. Reports are limited
 observations, never authoritative cache keys. Keep raw trace logs private
 as they may contain local paths and command arguments.
 
+Add `--roles` to the trace collector for an experimental breakdown of
+successful opens by explicitly observed executable role and access mode,
+plus absolute ENOENT/ENOTDIR open candidates. A successful relative or
+unsupported exec resets the role to unknown; no parent-process identity
+is inferred. Relative or unsupported failed-open operands are counted
+but not resolved. Role labels are executable-name heuristics, not proof
+that a particular file was consumed or that a CMake process only performed
+discovery. Negative candidates describe a historical lookup, not a
+current existence check; stat/access and directory enumeration are not
+covered. The default inventory format is unchanged. Role reports are
+still diagnostic only. A real compiler regression demonstrates that
+adding a formerly absent higher-priority header changes the compiled
+program even while the previously selected header remains byte-identical.
+
+
 
 
 

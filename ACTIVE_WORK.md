@@ -1174,3 +1174,36 @@ Next: classify actual compiler/linker discovery vs incidental accesses,
 account for negative lookups and search paths, test dependency closure on
 clean runner. 127 observed package owners demonstrably insufficient as a
 cache identity. Full conservative package fingerprint stays in effect.
+
+
+## 2026-12-03 — Classify SDK trace roles and negative lookup evidence (#13)
+
+Optional --roles on sdk_dependency_trace.py records explicit per-PID
+execve role transitions, successful open access modes, absolute
+ENOENT/ENOTDIR candidate paths, and unknown/unsupported counters.
+No fork inheritance guesses or relative failed-path resolution.
+Roles are executable-name heuristics, not consumption or isolation
+proof; read-only discovery may be significant. Default trace inventory
+reproduced byte-identically. No changes to SDK fingerprint or receipts.
+
+Reprocessed the actual pinned OBS32.2.0 trace: 1598 external files,
+805 discovery, 724 compiler, 67 linker/assembler read-only paths
+(overlaps); 772 discovery-only read paths. 83 distinct package owners
+among compiler/linker read-only paths (36 compiler, 52 linker);
+2349 absolute failed-open candidates: 2075 compiler, 77 linker, 197
+discovery. 153 unresolved negative opens, 51269 excluded negatives
+(scratch/pseudo), 533 other/unsupported opens, 1380 exec transitions.
+Inventory digest 53d434af2adfb67f563f2c71d961d530a33c7c2578e83fda9a780fd5c7abdbe7.
+Role report retained in Windows evidence directory with verified
+ROLES-SHA256SUMS.
+
+RED missing --roles. GREEN 7/7 dependency tests including real GCC/
+strace experiment: adding an absent earlier include candidate changed
+program exit code 7 to 9 while original header SHA-256 remained equal.
+30/30 workflow, 5/5 workflow audit, static policy clean.
+Logs /tmp/obs-ci-role-*.log. No system changes or hosted run.
+Current evidence argues against positive-file-only scoped identity.
+Still need non-open discovery operations, directory/search resolution
+and clean-runner closure comparisons for a safe scoped key.
+Recommend advancing compiled engine cache (#14) next while preserving
+this research; no push or caller migration.
