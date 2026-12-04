@@ -2098,3 +2098,33 @@ against the selected module/OBS layout; isolated runtime probes
 before expanding qualification. If blocked/fails inspect reason,
 do not automatically rerun. Local caller worktree at path recorded
 in /tmp/obs-ci-hosted-launch.path (tmpfs); branch commits durable.
+
+## 2026-12-03 — Hosted Linux OBS32 pilot passed and artifact qualified
+
+Run47264390198 completed success, actual plan and Ubuntu24.04
+OBS32.2.0 native build jobs green, all unselected/engine/cache/
+collector legs skipped as intended. Exact caller177dfac and shared
+pin82f5fd2. Actual hosted logs 12/12 CTests, package verification
+and artifact upload. Artifact15808825095 independently downloaded
+by exact run/name; SHA256SUMS verified, local collector selected
+one linux-obs32 row; ELF inspection and payload manifest verified
+binary plus all four notices. No claim of hosted engine execution,
+native CTest receipt or cryptographic provenance from log alone.
+Matching local system libobs32.2.0 loaded exact downloaded package:
+three expected inputs registered, four license files resolved and
+two absence checks passed, consolidated registry/resources 2/2.
+Installed only into disposable root, all five payload hashes exact.
+Actual hosted module passed FFmpeg-dependent idle lifecycle for
+both streaming inputs; cached MP4 wrapper positive 119 matching
+luma frames,188/188 audio blocks,192512 stereo frames,4000ms EOF.
+Bad host and size rejected; controls start/pause/resume/seek/
+restart/stop pass, pause delta0/audio delta0, seek933->5400ms,
+restart200ms and reversed/original frame content. All expected
+extractor calls and no leftover temporary cache directories.
+Checksum-verified evidence Windows streaming-hosted-qualified-proof.
+No actual provider networking, OBS33/native Windows/macOS runtime,
+packaged async image render, full AV sync or SDK cache qualification.
+No additional push, release, actual install or default branch change.
+Next logical step: explicit pinned caller adapter pilot or broaden
+native matrix with authorization; current pilot only validates native
+Linux path. Do not treat this as qualification of all shared changes.
