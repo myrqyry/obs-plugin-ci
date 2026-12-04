@@ -149,6 +149,16 @@ enum Command {
         #[arg(long)]
         obs_version: String,
     },
+    /// Compare ELF imports with explicit direct-library providers (static evidence only).
+    CompareElfProviders {
+        archive: PathBuf,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        obs_version: String,
+        #[arg(long = "provider", required = true)]
+        providers: Vec<PathBuf>,
+    },
     /// Verify source archive and payload manifest; optionally compare an actual binary package.
     AuditSource {
         archive: PathBuf,
@@ -332,6 +342,22 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
             println!(
                 "{}",
                 serde_json::to_string(&native::inspect_elf_abi(&archive, &module, &obs_version)?)?
+            );
+        }
+        Command::CompareElfProviders {
+            archive,
+            module,
+            obs_version,
+            providers,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&native::compare_elf_providers(
+                    &archive,
+                    &module,
+                    &obs_version,
+                    &providers
+                )?)?
             );
         }
         Command::AuditSource { archive, binary } => {

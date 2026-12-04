@@ -1070,6 +1070,91 @@ unsigned obs_module_ver(void) { return 1; }
     assert!(old.status.success());
     let receipt: serde_json::Value = serde_json::from_slice(&old.stdout).unwrap();
     assert_eq!(report["module"], receipt);
+    let compare = |path: &Path| {
+        cli()
+            .arg("compare-elf-providers")
+            .arg(&archive)
+            .args([
+                "--module",
+                "example",
+                "--obs-version",
+                "32.2.0",
+                "--provider",
+            ])
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    let libc = Command::new("cc")
+        .arg("-print-file-name=libc.so.6")
+        .output()
+        .unwrap();
+    let libc_path = std::path::PathBuf::from(String::from_utf8(libc.stdout).unwrap().trim());
+    assert!(libc_path.is_file());
+    let system = compare(&libc_path);
+    assert!(system.status.success(), "{system:?}");
+    let system_report: serde_json::Value = serde_json::from_slice(&system.stdout).unwrap();
+    assert_eq!(
+        system_report["imports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "puts")
+            .unwrap()["status"],
+        "versioned-match"
+    );
+    let result = compare(&library);
+    assert!(result.status.success(), "{result:?}");
+    let comparison: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(comparison["runtime_qualified"], false);
+    let checks = comparison["imports"].as_array().unwrap();
+    let api = checks.iter().find(|i| i["name"] == "example_api").unwrap();
+    assert_eq!(api["status"], "versioned-match");
+    assert_eq!(api["candidates"], serde_json::json!(["libprovider.so"]));
+    assert_eq!(
+        checks.iter().find(|i| i["name"] == "puts").unwrap()["status"],
+        "provider-not-supplied"
+    );
+    assert_eq!(
+        checks.iter().find(|i| i["name"] == "optional_api").unwrap()["status"],
+        "unversioned-unresolved"
+    );
+    assert_eq!(
+        comparison["providers"][0]["sha256"],
+        format!("{:x}", Sha256::digest(fs::read(&library).unwrap()))
+    );
+    // Rebuild the same SONAME with a different symbol version.
+    fs::write(&map, "EXAMPLE_1.9 { global: example_api; local: *; };").unwrap();
+    assert!(
+        Command::new("cc")
+            .args(["-shared", "-fPIC", "-Wl,-soname,libprovider.so"])
+            .arg(format!("-Wl,--version-script={}", map.display()))
+            .arg(&provider)
+            .arg("-o")
+            .arg(&library)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let result = compare(&library);
+    assert!(result.status.success(), "{result:?}");
+    let comparison: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        comparison["imports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "example_api")
+            .unwrap()["status"],
+        "versioned-missing"
+    );
+    assert_eq!(
+        comparison["missing_version_requirements"]["libprovider.so"],
+        serde_json::json!(["EXAMPLE_1.10"])
+    );
+    let wrong = compare(&binary);
+    assert!(!wrong.status.success());
+    assert!(wrong.stdout.is_empty());
     // Change the version-section type without removing the dynamic tag.
     // A missing parser section must not turn into an apparently unversioned ABI.
     let mut damaged = fs::read(&binary).unwrap();

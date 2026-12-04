@@ -551,6 +551,30 @@ a maximum glibc/GLIBCXX version or qualify transitive dependencies.
 It is not enabled as a mandatory workflow gate, and PE/Mach-O extended
 ABI reporting is not implemented yet.
 
+To compare imports against specific Linux x86-64 shared libraries:
+
+    obs-ci compare-elf-providers /path/to/plugin-test.tar.gz --module framerot --obs-version 32.2.0 --provider /path/to/sdk/lib/libobs.so
+
+Repeat --provider for up to 16 explicit direct DT_NEEDED libraries.
+The schema-1 report binds each supplied library's canonical path,
+SONAME, byte count and SHA-256 to the unchanged module receipt. Paths
+may resolve symlinks; unrelated or duplicate SONAMEs and invalid
+provider metadata are rejected. Verify the SDK receipt separately before
+using SDK files as reference providers. The command neither locates
+libraries automatically nor certifies the provider files' provenance.
+It reports exact versioned export matches or missing symbols for a
+supplied declared provider, absent declared providers, missing GNU
+version definitions, and candidate exports for unversioned imports.
+Only unversioned/default-version exports are candidates for an
+unversioned import. Weak imports remain marked. Candidate matches are
+not a determination of runtime symbol binding, and negative results
+for unversioned imports are not proof of incompatibility. A successful
+command emits evidence, not an ABI pass/fail verdict; consumers must
+interpret its statuses. It does not check relocation types, type
+signatures, transitive dependencies, search order or dlopen/dlsym.
+Advertised capability: compare-elf-providers-v1.
+
+
 
 ### Read-only audit and recovery tools
 

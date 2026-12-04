@@ -1342,3 +1342,43 @@ migration. Next version-aware explicit SDK/provider export comparison,
 numeric runtime version policy (opt-in), then PE/Mach-O extended
 reporting and #47 cross-platform CTest parity. Keep diagnostics
 distinct from runtime loadability.
+
+
+## 2026-12-03 — Explicit ELF provider comparison (#25–29 continued)
+
+Added compare-elf-providers /path/to/archive --module --obs-version
+--provider (repeatable, max 16), schema-1 separate report and
+compare-elf-providers-v1 capability. Existing inspect-module and
+inspect-elf-abi shapes unchanged. Provider x86-64 ELF ET_DYN, SONAME
+must be a direct DT_NEEDED, canonical path/bytes/SHA256 recorded,
+duplicate or unrelated SONAME refused. GNU version definitions checked
+for count/completeness; visible global/weak/GNU unique exports matched
+by name/version, unversioned candidates use unversioned or default
+exports. Distinct versioned-match, versioned-missing, provider-not-supplied,
+unversioned-candidate, unversioned-unresolved; missing declared versions
+reported separately. Diagnostic, not mandatory or runtime qualified.
+Explicit files only, no library resolution, relocation/type checks,
+transitive dependencies or dynamic loader claims.
+
+RED C version-script fixture missing command; genuine libc provider
+initially rejected for valid PT_INTERP (libc also executable), regression
+and correction distinguish provider from module validation. GREEN
+EXAMPLE_1.10 exact match and wrong EXAMPLE_1.9 same-SONAME mismatch,
+missing declared version, libc puts version match, absent provider,
+weak unresolved and unrelated module refusal. 32 Rust unit/CLI tests,
+fmt/clippy/build locked offline Rust1.93.1; 5 parity, 6 qualification,
+9 engine bundle, 34 workflow and 5 workflow audit, static policy clean.
+
+Real pinned OBS32.2.0 SDK receipt reverified; C SDK fixture has 2
+libobs candidates/4 unresolved weak imports. Actual installed
+Aftermarket copy: first five explicit providers found 262 SDK export
+candidates (232 libobs, 30 frontend), 80 exact versioned matches,
+1781 absent providers, 10 unresolved unversioned. Expanded to all 11
+direct providers (verified SDK + local system libraries): 1861 exact
+versioned matches, 269 unversioned candidates, 3 unresolved weak
+(_ITM_deregisterTMCloneTable, _ITM_registerTMCloneTable, __gmon_start__),
+zero missing declared versions. Not a runtime load test. Reports,
+SDK receipt and checksums retained in Windows elf-abi-proof/providers.
+Logs /tmp/obs-ci-provider-*.log. No OBS changes or push.
+Next: opt-in numeric runtime version policy and Windows PE/Mach-O
+extended reporting, then #47 cross-platform CTest parity.

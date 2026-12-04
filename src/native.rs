@@ -299,3 +299,263 @@ pub fn inspect_elf_abi(path: &Path, module: &str, obs: &str) -> Result<ElfAbiRep
         imports: imports.into_iter().collect(),
     })
 }
+
+#[derive(Serialize)]
+struct ProviderIdentity {
+    soname: String,
+    path: std::path::PathBuf,
+    bytes: usize,
+    sha256: String,
+}
+
+struct Provider {
+    identity: ProviderIdentity,
+    versions: BTreeSet<String>,
+    // An unversioned lookup may use an unversioned or default-version export.
+    defaults: BTreeSet<String>,
+    exports: BTreeSet<(String, String)>,
+}
+
+fn read_provider(path: &Path) -> Result<Provider> {
+    use sha2::{Digest, Sha256};
+    use std::{collections::BTreeMap, fs, io::Read};
+    const MAX_BYTES: u64 = 128 * 1024 * 1024;
+    let path = fs::canonicalize(path)?;
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err("Provider must be a regular file".into());
+    }
+    let file = fs::File::open(&path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+        return Err("Provider must be a regular ELF file of at most 128 MiB".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err("Provider size changed during read".into());
+    }
+    let binary = elf::Elf::parse(&bytes)?;
+    if !binary.is_64
+        || !binary.little_endian
+        || binary.header.e_machine != elf::header::EM_X86_64
+        || binary.header.e_type != elf::header::ET_DYN
+        || binary.dynsyms.len() > 250_000
+    {
+        return Err("Invalid x86-64 ELF provider or excessive dynamic symbols".into());
+    }
+    let soname = binary
+        .soname
+        .filter(|s| !s.is_empty())
+        .ok_or("Provider requires DT_SONAME")?;
+    let dynamic = binary
+        .dynamic
+        .as_ref()
+        .ok_or("Missing provider dynamic table")?;
+    let tag = |kind| {
+        dynamic
+            .dyns
+            .iter()
+            .find(|d| d.d_tag == kind)
+            .map(|d| d.d_val)
+    };
+    let count = tag(elf::dynamic::DT_VERDEFNUM).unwrap_or(0);
+    if tag(elf::dynamic::DT_VERDEF).is_some() != binary.verdef.is_some()
+        || tag(elf::dynamic::DT_VERSYM).is_some() != binary.versym.is_some()
+        || (binary.verdef.is_some() && (count == 0 || binary.versym.is_none()))
+        || (binary.verdef.is_none() && count != 0)
+        || binary
+            .versym
+            .as_ref()
+            .is_some_and(|v| v.len() != binary.dynsyms.len())
+    {
+        return Err("Incomplete provider version metadata".into());
+    }
+    let mut budget = 32 * 1024 * 1024usize;
+    let mut take_string = |s: &str| -> Result<String> {
+        if s.is_empty() {
+            return Err("Empty provider string".into());
+        }
+        budget = budget
+            .checked_sub(s.len())
+            .ok_or("Provider string budget exceeded")?;
+        Ok(s.to_owned())
+    };
+    let mut indices = BTreeMap::new();
+    if let Some(definitions) = &binary.verdef {
+        let mut seen = 0;
+        for definition in definitions.iter() {
+            seen += 1;
+            if seen > 32767
+                || definition.vd_version != 1
+                || definition.vd_cnt == 0
+                || definition.vd_ndx == 0
+            {
+                return Err("Invalid provider version definition".into());
+            }
+            let mut names = definition.iter();
+            let first = names.next().ok_or("Missing provider version name")?;
+            if names.count() + 1 != usize::from(definition.vd_cnt) {
+                return Err("Truncated provider version definitions".into());
+            }
+            let name = take_string(
+                binary
+                    .dynstrtab
+                    .get_at(first.vda_name)
+                    .ok_or("Invalid provider version name")?,
+            )?;
+            if indices.insert(definition.vd_ndx, name).is_some() {
+                return Err("Duplicate provider version definition".into());
+            }
+        }
+        if seen != count {
+            return Err("Provider version definition count mismatch".into());
+        }
+    }
+    let mut exports = BTreeSet::new();
+    let mut defaults = BTreeSet::new();
+    for (i, symbol) in binary.dynsyms.iter().enumerate() {
+        if symbol.st_shndx == 0
+            || symbol.st_name == 0
+            || !matches!(
+                symbol.st_bind(),
+                elf::sym::STB_GLOBAL | elf::sym::STB_WEAK | 10
+            )
+            || !matches!(
+                symbol.st_visibility(),
+                elf::sym::STV_DEFAULT | elf::sym::STV_PROTECTED
+            )
+        {
+            continue;
+        }
+        let name = binary
+            .dynstrtab
+            .get_at(symbol.st_name)
+            .ok_or("Invalid provider symbol name")?;
+        let version = binary.versym.as_ref().and_then(|v| v.get_at(i));
+        let index = version.as_ref().map_or(1, |v| v.version());
+        if index == 0 {
+            continue;
+        }
+        if index > 1 {
+            let defined = indices
+                .get(&index)
+                .ok_or("Unknown provider export version index")?;
+            exports.insert((take_string(name)?, take_string(defined)?));
+        }
+        if !version.is_some_and(|v| v.is_hidden()) {
+            defaults.insert(take_string(name)?);
+        }
+    }
+    Ok(Provider {
+        identity: ProviderIdentity {
+            soname: soname.to_owned(),
+            path,
+            bytes: bytes.len(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        },
+        versions: indices
+            .into_iter()
+            .filter_map(|(i, name)| (i > 1).then_some(name))
+            .collect(),
+        defaults,
+        exports,
+    })
+}
+
+#[derive(Serialize)]
+struct ProviderCheck {
+    #[serde(flatten)]
+    import: ElfImport,
+    status: &'static str,
+    candidates: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct ProviderReport {
+    schema: u32,
+    runtime_qualified: bool,
+    module: ModuleReceipt,
+    providers: Vec<ProviderIdentity>,
+    missing_version_requirements: std::collections::BTreeMap<String, BTreeSet<String>>,
+    imports: Vec<ProviderCheck>,
+}
+
+pub fn compare_elf_providers(
+    path: &Path,
+    module: &str,
+    obs: &str,
+    paths: &[std::path::PathBuf],
+) -> Result<ProviderReport> {
+    use std::collections::BTreeMap;
+    if paths.is_empty() || paths.len() > 16 {
+        return Err("Supply between 1 and 16 explicit ELF providers".into());
+    }
+    let abi = inspect_elf_abi(path, module, obs)?;
+    let mut providers = BTreeMap::new();
+    for path in paths {
+        let p = read_provider(path)?;
+        let soname = p.identity.soname.clone();
+        if !abi.module.linked_libraries.contains(&soname) {
+            return Err(format!("Provider {soname} is not a direct DT_NEEDED library").into());
+        }
+        if providers.insert(soname, p).is_some() {
+            return Err("Duplicate provider SONAME".into());
+        }
+    }
+    let missing_version_requirements = abi
+        .version_requirements
+        .iter()
+        .filter_map(|(name, required)| {
+            let provider = providers.get(name)?;
+            let missing: BTreeSet<_> = required.difference(&provider.versions).cloned().collect();
+            (!missing.is_empty()).then(|| (name.clone(), missing))
+        })
+        .collect();
+    let imports = abi
+        .imports
+        .into_iter()
+        .map(|import| {
+            let (status, candidates) =
+                if let (Some(name), Some(version)) = (&import.version_library, &import.version) {
+                    match providers.get(name) {
+                        None => ("provider-not-supplied", vec![]),
+                        Some(provider)
+                            if provider
+                                .exports
+                                .contains(&(import.name.clone(), version.clone())) =>
+                        {
+                            ("versioned-match", vec![name.clone()])
+                        }
+                        Some(_) => ("versioned-missing", vec![]),
+                    }
+                } else {
+                    let candidates: Vec<_> = providers
+                        .iter()
+                        .filter(|(_, p)| p.defaults.contains(&import.name))
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    (
+                        if candidates.is_empty() {
+                            "unversioned-unresolved"
+                        } else {
+                            "unversioned-candidate"
+                        },
+                        candidates,
+                    )
+                };
+            ProviderCheck {
+                import,
+                status,
+                candidates,
+            }
+        })
+        .collect();
+    Ok(ProviderReport {
+        schema: 1,
+        runtime_qualified: false,
+        module: abi.module,
+        providers: providers.into_values().map(|p| p.identity).collect(),
+        missing_version_requirements,
+        imports,
+    })
+}
