@@ -41,6 +41,7 @@ const CAPABILITIES: &[&str] = &[
     "check-elf-versions-v1",
     "compare-elf-providers-v1",
     "inspect-elf-abi-v1",
+    "inspect-macho-abi-v1",
     "inspect-module-v1",
     "inspect-pe-abi-v1",
     "matrix-plan-v1",

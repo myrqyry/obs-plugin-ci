@@ -141,6 +141,16 @@ enum Command {
         #[arg(long)]
         obs_version: String,
     },
+    /// Inspect macOS Mach-O load commands and verify thin or universal slices.
+    InspectMachoAbi {
+        archive: PathBuf,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        obs_version: String,
+        #[arg(long)]
+        target: String,
+    },
     /// Inspect direct Windows PE imports and optionally reject recognized debug CRT dependencies.
     InspectPeAbi {
         archive: PathBuf,
@@ -351,6 +361,22 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
                     &module,
                     &target,
                     &obs_version
+                )?)?
+            );
+        }
+        Command::InspectMachoAbi {
+            archive,
+            module,
+            obs_version,
+            target,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&native::inspect_macho_abi(
+                    &archive,
+                    &module,
+                    &obs_version,
+                    &target
                 )?)?
             );
         }

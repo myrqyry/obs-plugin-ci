@@ -1434,3 +1434,143 @@ __declspec(dllexport) unsigned obs_module_ver(void) { return 1; }
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("delay"));
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn macho_abi_thin_and_universal_real_cross_link() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    if !Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok_and(|r| r.status.success())
+    {
+        eprintln!("Mach-O fixture skipped: clang unavailable");
+        return;
+    }
+    let sysroot = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()
+        .unwrap();
+    let lld = std::path::PathBuf::from(String::from_utf8(sysroot.stdout).unwrap().trim())
+        .join("lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld");
+    if !lld.is_file() {
+        eprintln!("Mach-O fixture skipped: rust-lld unavailable");
+        return;
+    }
+    fs::write(root.join("fixture.c"), "int obs_module_load(void){return 1;} void obs_module_set_pointer(void*p){} unsigned obs_module_ver(void){return 1;}").unwrap();
+    let mut slices = Vec::new();
+    for arch in ["arm64", "x86_64"] {
+        let result = Command::new("clang")
+            .current_dir(root)
+            .args([
+                &format!("--target={arch}-apple-macos13"),
+                "-c",
+                "fixture.c",
+                "-o",
+                "fixture.o",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let result = Command::new(&lld)
+            .current_dir(root)
+            .args([
+                "-flavor",
+                "darwin",
+                "-arch",
+                arch,
+                "-bundle",
+                "-platform_version",
+                "macos",
+                "13.0",
+                "14.0",
+                "-undefined",
+                "dynamic_lookup",
+                "-rpath",
+                "@loader_path/../Frameworks",
+                "-o",
+                "fixture.bundle",
+                "fixture.o",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        slices.push(fs::read(root.join("fixture.bundle")).unwrap());
+    }
+    let archive = root.join("example-test.zip");
+    let package = |bytes: &[u8]| {
+        let mut z = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        z.start_file(
+            "example.plugin/Contents/MacOS/example",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        z.write_all(bytes).unwrap();
+        z.finish().unwrap();
+        write_manifest(&archive);
+    };
+    let inspect = |target: &str| {
+        cli()
+            .arg("inspect-macho-abi")
+            .arg(&archive)
+            .args([
+                "--module",
+                "example",
+                "--obs-version",
+                "32.2.0",
+                "--target",
+                target,
+            ])
+            .output()
+            .unwrap()
+    };
+    package(&slices[0]);
+    let result = inspect("macos-arm64");
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["runtime_qualified"], false);
+    assert_eq!(report["universal"], false);
+    assert_eq!(report["slices"][0]["minimum_os"], "13.0.0");
+    assert_eq!(report["slices"][0]["sdk_version"], "14.0.0");
+    assert_eq!(
+        report["slices"][0]["rpaths"],
+        serde_json::json!(["@loader_path/../Frameworks"])
+    );
+    assert!(!inspect("macos-universal").status.success());
+    assert!(!inspect("macos-x86_64").status.success());
+    // Construct a standard 32-bit-offset fat container of genuine linked slices.
+    let mut fat = vec![0u8; 48];
+    fat[..4].copy_from_slice(&0xcafebabeu32.to_be_bytes());
+    fat[4..8].copy_from_slice(&2u32.to_be_bytes());
+    for (i, bytes) in slices.iter().enumerate() {
+        let offset = (fat.len() + 16383) & !16383;
+        fat.resize(offset, 0);
+        fat.extend(bytes);
+        let header = 8 + i * 20;
+        let cpu = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let subtype = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        for (j, value) in [cpu, subtype, offset as u32, bytes.len() as u32, 14]
+            .into_iter()
+            .enumerate()
+        {
+            fat[header + j * 4..header + j * 4 + 4].copy_from_slice(&value.to_be_bytes());
+        }
+    }
+    package(&fat);
+    let result = inspect("macos-universal");
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["universal"], true);
+    assert_eq!(report["slices"].as_array().unwrap().len(), 2);
+    assert!(!inspect("macos-arm64").status.success());
+    // Reject header/slice mismatch and overlapping slices.
+    let mut wrong = fat.clone();
+    wrong[12..16].copy_from_slice(&99u32.to_be_bytes());
+    package(&wrong);
+    assert!(!inspect("macos-universal").status.success());
+    let offset = fat[16..20].to_vec();
+    fat[36..40].copy_from_slice(&offset);
+    package(&fat);
+    assert!(!inspect("macos-universal").status.success());
+}

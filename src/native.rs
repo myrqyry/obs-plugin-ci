@@ -909,3 +909,289 @@ mod pe_runtime_tests {
         assert_eq!(crt_library("kernel32.dll"), (false, false));
     }
 }
+
+#[derive(Serialize)]
+struct MachDylib {
+    path: String,
+    kind: &'static str,
+    current_version: String,
+    compatibility_version: String,
+}
+
+#[derive(Serialize)]
+struct MachSlice {
+    architecture: &'static str,
+    sha256: String,
+    bytes: usize,
+    minimum_os: Option<String>,
+    sdk_version: Option<String>,
+    rpaths: Vec<String>,
+    dependencies: Vec<MachDylib>,
+    install_name: Option<String>,
+    code_signature_present: bool,
+    chained_fixups_present: bool,
+    classic_bind_info_present: bool,
+    required_exports: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+pub struct MachAbiReport {
+    schema: u32,
+    runtime_qualified: bool,
+    archive: Receipt,
+    module_path: String,
+    universal: bool,
+    slices: Vec<MachSlice>,
+}
+
+fn mach_version(value: u32) -> String {
+    format!("{}.{}.{}", value >> 16, (value >> 8) & 255, value & 255)
+}
+
+fn mach_word(bytes: &[u8], offset: usize, big: bool) -> Result<u32> {
+    let word: [u8; 4] = bytes
+        .get(offset..offset.checked_add(4).ok_or("Mach-O offset overflow")?)
+        .ok_or("Truncated Mach-O word")?
+        .try_into()?;
+    Ok(if big {
+        u32::from_be_bytes(word)
+    } else {
+        u32::from_le_bytes(word)
+    })
+}
+
+fn mach_slice(bytes: &[u8]) -> Result<MachSlice> {
+    use mach::load_command::CommandVariant as C;
+    use sha2::{Digest, Sha256};
+    if mach_word(bytes, 0, false)? != 0xfeedfacf || bytes.len() < 32 {
+        return Err("Expected little-endian 64-bit Mach-O slice".into());
+    }
+    let ncmds = mach_word(bytes, 16, false)? as usize;
+    let end = 32usize
+        .checked_add(mach_word(bytes, 20, false)? as usize)
+        .ok_or("Mach-O command overflow")?;
+    if ncmds > 4096 || end > bytes.len() {
+        return Err("Invalid Mach-O command bounds".into());
+    }
+    let mut offset = 32;
+    for _ in 0..ncmds {
+        if offset + 8 > end {
+            return Err("Truncated Mach-O load command".into());
+        }
+        let size = mach_word(bytes, offset + 4, false)? as usize;
+        if size < 8 || !size.is_multiple_of(8) {
+            return Err("Invalid Mach-O command size".into());
+        }
+        offset = offset.checked_add(size).ok_or("Mach-O command overflow")?;
+        if offset > end {
+            return Err("Mach-O load command exceeds declared region".into());
+        }
+    }
+    if offset != end {
+        return Err("Mach-O command region length mismatch".into());
+    }
+    let binary = mach::MachO::parse(bytes, 0)?;
+    if !matches!(
+        binary.header.filetype,
+        mach::header::MH_BUNDLE | mach::header::MH_DYLIB
+    ) {
+        return Err("Expected Mach-O bundle or dylib".into());
+    }
+    let architecture = match binary.header.cputype {
+        mach::constants::cputype::CPU_TYPE_ARM64 => "arm64",
+        mach::constants::cputype::CPU_TYPE_X86_64 => "x86_64",
+        _ => return Err("Unsupported Mach-O CPU".into()),
+    };
+    let exports: BTreeSet<_> = binary
+        .exports()?
+        .into_iter()
+        .filter(|e| !matches!(e.info, mach::exports::ExportInfo::Reexport { .. }))
+        .filter_map(|e| e.name.strip_prefix('_').map(str::to_owned))
+        .collect();
+    if REQUIRED.iter().any(|e| !exports.contains(*e)) {
+        return Err(format!("Missing OBS entry-point exports in {architecture} slice").into());
+    }
+    let mut minimum = None;
+    let mut sdk = None;
+    let mut rpaths = Vec::new();
+    let mut dependencies = Vec::new();
+    let mut install_name = None;
+    let mut code_signature = false;
+    let mut chained = false;
+    let mut classic = false;
+    for lc in &binary.load_commands {
+        let command = &lc.command;
+        let raw = bytes
+            .get(
+                lc.offset
+                    ..lc.offset
+                        .checked_add(command.cmdsize())
+                        .ok_or("Mach-O command overflow")?,
+            )
+            .ok_or("Truncated Mach-O command")?;
+        let string = |offset: u32, minimum: usize| -> Result<String> {
+            let offset = offset as usize;
+            if offset < minimum {
+                return Err("Invalid Mach-O command string offset".into());
+            }
+            let value = raw
+                .get(offset..)
+                .ok_or("Invalid Mach-O command string offset")?;
+            let end = value
+                .iter()
+                .take(4097)
+                .position(|b| *b == 0)
+                .ok_or("Unterminated or excessive Mach-O command string")?;
+            if end == 0 {
+                return Err("Empty Mach-O command string".into());
+            }
+            Ok(std::str::from_utf8(&value[..end])?.to_owned())
+        };
+        let version = match command {
+            C::BuildVersion(c) => {
+                if c.platform != 1 || 24u64 + u64::from(c.ntools) * 8 > raw.len() as u64 {
+                    return Err("Invalid or non-macOS build version".into());
+                }
+                Some((c.minos, c.sdk))
+            }
+            C::VersionMinMacosx(c) => Some((c.version, c.sdk)),
+            C::VersionMinIphoneos(_) | C::VersionMinTvos(_) | C::VersionMinWatchos(_) => {
+                return Err("Non-macOS deployment target".into());
+            }
+            _ => None,
+        };
+        if let Some((min, build)) = version {
+            if minimum.is_some() {
+                return Err("Duplicate Mach-O deployment commands".into());
+            }
+            minimum = Some(mach_version(min));
+            sdk = Some(mach_version(build));
+        }
+        let dependency = match command {
+            C::LoadDylib(c) => Some((c, "load")),
+            C::LoadWeakDylib(c) => Some((c, "weak")),
+            C::ReexportDylib(c) => Some((c, "reexport")),
+            C::LoadUpwardDylib(c) => Some((c, "upward")),
+            C::LazyLoadDylib(c) => Some((c, "lazy")),
+            _ => None,
+        };
+        if let Some((c, kind)) = dependency {
+            dependencies.push(MachDylib {
+                path: string(c.dylib.name, 24)?,
+                kind,
+                current_version: mach_version(c.dylib.current_version),
+                compatibility_version: mach_version(c.dylib.compatibility_version),
+            });
+        }
+        match command {
+            C::Rpath(c) => rpaths.push(string(c.path, 12)?),
+            C::IdDylib(c) => {
+                if install_name.replace(string(c.dylib.name, 24)?).is_some() {
+                    return Err("Duplicate Mach-O install name".into());
+                }
+            }
+            C::CodeSignature(c) | C::DyldChainedFixups(c) => {
+                if c.datasize == 0
+                    || u64::from(c.dataoff) + u64::from(c.datasize) > bytes.len() as u64
+                {
+                    return Err("Invalid Mach-O linkedit data bounds".into());
+                }
+                let flag = if matches!(command, C::CodeSignature(_)) {
+                    &mut code_signature
+                } else {
+                    &mut chained
+                };
+                if *flag {
+                    return Err("Duplicate Mach-O linkedit command".into());
+                }
+                *flag = true;
+            }
+            C::DyldInfo(c) | C::DyldInfoOnly(c) => {
+                classic |= c.bind_size != 0 || c.weak_bind_size != 0 || c.lazy_bind_size != 0;
+            }
+            _ => {}
+        }
+    }
+    Ok(MachSlice {
+        architecture,
+        sha256: format!("{:x}", Sha256::digest(bytes)),
+        bytes: bytes.len(),
+        minimum_os: minimum,
+        sdk_version: sdk,
+        rpaths,
+        dependencies,
+        install_name,
+        code_signature_present: code_signature,
+        chained_fixups_present: chained,
+        classic_bind_info_present: classic,
+        required_exports: REQUIRED.to_vec(),
+    })
+}
+
+pub fn inspect_macho_abi(
+    path: &Path,
+    module: &str,
+    obs: &str,
+    target: &str,
+) -> Result<MachAbiReport> {
+    let capture_target = match target {
+        "macos-arm64" | "macos-x86_64" => target,
+        "macos-universal" => "macos-arm64",
+        _ => return Err("Expected macos-arm64, macos-x86_64 or macos-universal".into()),
+    };
+    let (archive, module_path, bytes) = capture_module(path, module, capture_target, obs)?;
+    let universal = mach_word(&bytes, 0, true)? == 0xcafebabe;
+    if universal != (target == "macos-universal") {
+        return Err("Mach-O container does not match requested thin/universal target".into());
+    }
+    let mut slices = Vec::new();
+    if universal {
+        let count = mach_word(&bytes, 4, true)? as usize;
+        if count != 2 || bytes.len() < 48 {
+            return Err("Expected exactly two universal slices".into());
+        }
+        let mut ranges = Vec::new();
+        for i in 0..count {
+            let header = 8 + i * 20;
+            let cpu = mach_word(&bytes, header, true)?;
+            let subtype = mach_word(&bytes, header + 4, true)?;
+            let offset = mach_word(&bytes, header + 8, true)? as usize;
+            let size = mach_word(&bytes, header + 12, true)? as usize;
+            let align = mach_word(&bytes, header + 16, true)?;
+            let end = offset.checked_add(size).ok_or("Mach-O slice overflow")?;
+            if offset < 48
+                || size < 32
+                || align > 30
+                || !offset.is_multiple_of(1usize << align)
+                || end > bytes.len()
+                || ranges.iter().any(|&(a, b)| offset < b && a < end)
+            {
+                return Err("Invalid or overlapping Mach-O slice bounds".into());
+            }
+            ranges.push((offset, end));
+            let data = &bytes[offset..end];
+            if mach_word(data, 4, false)? != cpu || mach_word(data, 8, false)? != subtype {
+                return Err("Mach-O fat header/slice CPU mismatch".into());
+            }
+            slices.push(mach_slice(data)?);
+        }
+        slices.sort_by_key(|s| s.architecture);
+        if slices[0].architecture != "arm64" || slices[1].architecture != "x86_64" {
+            return Err("Universal Mach-O requires arm64 and x86_64 slices".into());
+        }
+    } else {
+        let slice = mach_slice(&bytes)?;
+        if capture_target.strip_prefix("macos-") != Some(slice.architecture) {
+            return Err("Mach-O architecture does not match target".into());
+        }
+        slices.push(slice);
+    }
+    Ok(MachAbiReport {
+        schema: 1,
+        runtime_qualified: false,
+        archive,
+        module_path,
+        universal,
+        slices,
+    })
+}

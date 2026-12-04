@@ -615,6 +615,29 @@ CRT detection, dependency resolution, OS compatibility, Authenticode
 verification or a runtime load test. No default CI behavior changes.
 Advertised capability: inspect-pe-abi-v1.
 
+For macOS static load-command evidence and explicit universal validation:
+
+    obs-ci inspect-macho-abi /path/to/plugin-test.zip --module obs-streaming-media --obs-version 32.2.0 --target macos-universal
+
+Targets macos-arm64 and macos-x86_64 require the corresponding thin
+little-endian 64-bit bundle/dylib; macos-universal requires exactly
+one arm64 and one x86_64 slice in a standard big-endian FAT_MAGIC
+32-bit-offset container. Checks include slice bounds, alignment,
+non-overlap, matching CPU/subtype, load-command region bounds and
+required OBS exports in each slice. FAT64 and other architectures
+are not supported. Schema-1 output binds the archive and member path,
+per-slice SHA-256 and size, deployment and SDK versions (null if
+absent), ordered dylib load kinds/versions and RPATHs, install name,
+signature-command presence and classic/chained binding metadata
+presence. Non-macOS or duplicate deployment commands are rejected.
+Signature presence is not signature verification; chained fixups and
+classic binding streams are not decoded into imports. This is not
+runtime dependency resolution, notarization, deployment compatibility
+or a release packaging operation. The existing thin inspect-module
+contract, production matrix and caller workflows are unchanged.
+Advertised capability: inspect-macho-abi-v1.
+
+
 
 
 

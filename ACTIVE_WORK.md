@@ -1446,3 +1446,37 @@ Logs /tmp/obs-ci-pe-*.log. No hosted run, install, push or migration.
 Next extended Mach-O inspection and universal-slice handling; delay
 imports need a separate bounded parser before enabling a complete
 debug CRT gate. Cross-platform CTest parity remains separate.
+
+
+## 2026-12-03 — Mach-O load commands and universal slice evidence (#25–29)
+
+Added inspect-macho-abi and inspect-macho-abi-v1 capability. Separate
+schema-1 archive/member report, per-slice size/SHA256, minimum macOS,
+SDK version, ordered dependency paths/kinds/current and compatibility
+versions, RPATHs, install name, code signature and binding metadata
+presence, required exports. Explicit thin ARM64/Intel or universal
+(two slices, standard big-endian FAT_MAGIC 32-bit-offset). Bounds,
+alignment, overlap, CPU/subtype match, load-command region bounds,
+macOS deployment metadata and exports verified independently.
+FAT64 unsupported; no import stream decoding (retained macOS builds
+use chained fixups), signature/notarization verification or runtime
+qualification. No matrix or old inspect-module contract change.
+
+RED real clang/pinned Rust lld Darwin cross-linked fixture missing
+command. GREEN thin arm64, universal arm64/x86_64, deployment/SDK/
+RPATH, wrong target, CPU mismatch and overlapping ranges rejected.
+Four retained Streaming Media Source macOS CI artifacts (OBS32.2.0
+and OBS33.0.3 x arm64/x86_64): each declared minOS13.0 SDK26.5,
+15 dylib dependencies, one RPATH, signature and chained-fixups
+commands present; dependency paths, RPATHs, deployment/SDK and
+presence flags matched llvm-objdump-18. Temporary llvm-lipo-18
+universal OBS32 pair preserved both original slice SHA256 values.
+Not a release package or actual macOS load test.
+Evidence /tmp/obs-ci-mach-*.log, /dev/shm/obs-ci-mach.zmKRqQ and
+Windows elf-abi-proof/mach-abi. 35 Rust unit/CLI tests, 5 parity,
+6 qualification, 9 engine bundle, 34 workflow, 5 workflow audit;
+pinned Rust fmt/clippy/build locked offline and static policy clean.
+No hosted run, install, push or migration.
+Next #47 native cross-platform CTest parity. Remaining ABI followups:
+bounded delay-load and chained-fixup import decoding, stricter path
+policy and actual platform signature/runtime verification.
