@@ -1752,3 +1752,74 @@ hosted execution or caller migration. Next review the completed
 runtime qualification sequence against original assessment, tighten
 remaining evidence/provenance gaps and choose a real caller pilot
 before broader migration.
+
+## 2026-12-03 — Assessment checkpoint and real Streaming Media pilot
+
+Reopened original 100-point architectural assessment
+(Pasted text(20261204-001042).txt) and reconciled the 24 local commits
+through f1645f6. Numbering correction: #53 is native Windows/macOS
+runtime support, still open; typed registry is #57, lifecycle #58,
+diagnostics #59/#61 partial, repeated allocation #62 partial and
+audio/video #63 narrowly implemented.
+
+High-value recommendation status:
+- #13/#83: dependency evidence and exact fingerprint difference
+  implemented; dependency-scoped authoritative cache still unsafe
+  (failed search candidates and system identity must be accounted for).
+- #25–29: opt-in static ABI evidence substantially advanced; delay
+  imports, chained Mach-O fixups, portability/path policy, signature
+  verification and verified per-version provider catalogs remain.
+- #14/#16: opt-in Linux engine cache and Linux-first stage gate;
+  hosted validation pending, #15 native SDK cache still open.
+- #1/#88: shared catalog and engine capabilities; #2/#3 broader
+  workflow/script consolidation incomplete.
+- #47: optional native CTest evidence implemented; actual hosted
+  Windows/macOS execution pending. #50 audited universal packaging
+  job not implemented (inspection is not assembly qualification).
+- #57–63: isolated Linux registry, lifecycle, allocation, audio/video
+  and diagnostics proven on controlled fixtures; #60 data/locale,
+  #53 native hosts, structured native log/error policy, actual
+  caller-specific media/device and full shutdown leak tests remain.
+- #39 hash-locked tools implemented; #37/#38/#40 signing,
+  attestations and SBOM outstanding.
+- #52/#67–76 cross-platform managed lifecycle, durability, adoption,
+  receipt gates outstanding; existing Linux installer retained.
+- #77–80/#84 triage/provenance integration remains partial; explicit
+  runtime collector does not merge hosted qualification subsets.
+- #17/#30 streaming tar/gzip hash and bounded inspection implemented
+  with known parser gaps; ZIP still hash-first. #9/#18/#95
+  onboarding, fused/parallel packaging and fuzzing remain.
+
+Real pilot selected Streaming Media Source because retained artifacts
+cover the exact eight-leg prior hosted contract. Run 45566510651,
+caller 875f6b1bf64b6eee0921ce9503f92041c25c37e8, workflow pin
+197937941f13cd2adabd302a19691b44b62b2032, public name
+streaming-media-source/module obs-streaming-media, minimum-tests 9.
+Current engine collect_caller independently audits all eight retained
+packages; historical run attribution is declared, not authenticated.
+Actual OBS32 Linux package archive SHA256
+1b232ae9250ebb09075a5a8da6ad0e0397cd65cc356cd172d011f4fb221f668b:
+784 ELF imports, 11 direct libraries. Isolated real libobs32.2.0
+open/init, registered streaming_media_audio and streaming_media_youtube
+with expected types/display names, clean shutdown; rerun using
+all-eight collector report, explicit runtime manifest accepted.
+No playback or object creation: caller depends on ffmpeg_source and
+specialized Qt/decoder environment; do not treat bare libobs as full
+frontend or actual playback test. No OBS33 library execution and no
+Windows/macOS runtime. Prior SDK package DB drift remains; explicit
+libobs binary version and hash only, not verified SDK cache.
+
+Actual managed Linux install to new disposable /dev/shm root,
+OBS32 legacy -> OBS33 flat -> rollback OBS32, exact file hashes
+against actual payload manifests, 3 owned files each, stale binary
+removed in both directions, simulated unowned preset retained and
+post-upgrade edit preserved. This is file-byte verification, not
+OBS33 runtime compatibility or runtime load from installed path.
+No real OBS profile touched, no network playback, no caller edits,
+no hosted triggers/push. Checksum-bound evidence Windows
+streaming-media-real-pilot (both Linux packages retained).
+Next: add #60 explicit module asset and locale resolution checks
+with real packaged resources, then caller-specific dependency-aware
+functional probe. Prioritize immutable evidence identities and
+hosted small pilot before broad migration; do not weaken SDK
+fingerprint merely to regain cache hits.
