@@ -9,7 +9,7 @@ import sys
 IDENTITY = ("module", "obs_version", "target", "archive_sha256", "libobs_sha256",
             "local_audit_engine_sha256", "mode", "plan_sha256", "expected_new_ids",
             "dependency_directories")
-MODES = ("registry", "lifecycle", "repetition", "audio", "video")
+MODES = ("registry", "lifecycle", "repetition", "audio", "video", "resources")
 KINDS = ("source", "input", "filter", "transition", "output", "encoder", "service")
 OUTCOMES = ("success", "worker-rejected", "worker-exit", "signal-exit",
             "possible-signal-exit", "timeout", "incomplete-worker", "parent-rejected")
@@ -106,14 +106,15 @@ def examine(path, case):
             not set(ids) <= set(registry["added"].get(kind,[])) for kind,ids in case["expected_new_ids"].items()):
         raise ValueError("Missing required registry evidence")
     mode = case["mode"]
-    sections = set(receipt) & {"lifecycle","audio","video"}
+    sections = set(receipt) & {"lifecycle","audio","video","resources"}
     section = "lifecycle" if mode == "repetition" else mode
     if sections != (set() if mode == "registry" else {section}):
         raise ValueError("Unexpected probe sections")
     if mode != "registry":
         probe = receipt[section]
         expected_scope = {"lifecycle":"private-source-non-video-lifecycle",
-                          "audio":"post-filter-source-audio-capture","video":"offscreen-source-video-rgba"}[section]
+                          "audio":"post-filter-source-audio-capture","video":"offscreen-source-video-rgba",
+                          "resources":"explicit-module-resource-and-locale-lookup"}[section]
         if probe.get("schema") != 1 or probe.get("scope") != expected_scope or probe.get("plan_sha256") != case["plan_sha256"]:
             raise ValueError("Probe identity mismatch")
         if section == "lifecycle":
@@ -123,6 +124,9 @@ def examine(path, case):
                 rep = probe["repetition"]
                 if rep.get("scope") != "process-wide-libobs-allocation-count-after-destroy-queue" or not rep.get("samples") or len(rep["samples"]) != rep.get("iterations") or rep.get("peak_growth",1) > rep["max_allocation_growth"]:
                     raise ValueError("Incomplete repetition evidence")
+        elif section == "resources":
+            if not isinstance(probe.get("locale"),str) or any(not isinstance(probe.get(k),dict) for k in ("files","strings")) or any(not isinstance(probe.get(k),list) for k in ("missing_files","missing_keys")) or not sum(len(probe[k]) for k in ("files","strings","missing_files","missing_keys")):
+                raise ValueError("Incomplete resource observations")
         elif set(probe.get("stages",{})) != {"baseline","filtered","detached"}:
             raise ValueError("Incomplete media stages")
     return {"status":"passed", **details, "runtime_sha256":receipt_hash}

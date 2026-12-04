@@ -1823,3 +1823,34 @@ with real packaged resources, then caller-specific dependency-aware
 functional probe. Prioritize immutable evidence identities and
 hosted small pilot before broad migration; do not weaken SDK
 fingerprint merely to regain cache hits.
+
+## 2026-12-03 — Explicit module resource and locale resolution (#60)
+
+Added runtime_resources.py, mutually exclusive --resource-plan and
+resources collector mode. Schema1 locale, explicit relative paths /
+SHA256, expected translation keys/values, expected missing paths and
+keys. Bounded plan64KiB/128 checks/file16MiB; no path traversal,
+absolute or symlink resource resolution. Actual libobs module
+lookup APIs, free allocated file paths, true lookup status for
+translation not fallback text comparison. Parent snapshots requested
+extracted resource hashes/absences before worker and checks again
+after successful execution against plan; observed files/sizes/hashes,
+locale values and plan digest. Scope is explicitly requested lookup,
+not complete locale or shader validation nor translation provenance.
+
+RED missing resource module and package snapshot API; GREEN real
+compiled packaged module using OBS_MODULE_USE_DEFAULT_LOCALE,
+es-ES Title Hola and en-US fallback Default only, three exact file
+hashes and expected missing path/key; incorrect translation/hash,
+unexpected present file/key rejected. Snapshot mutation regression.
+Actual retained Streaming Media Source OBS32 package resolved both
+license resources (35149 and 4683 bytes), matching independent
+payload manifest; no en-US locale file or requested key present as
+expected. Collector accepted resource case. No positive localization
+claim for Streaming Media; no OBS33/native runtime. Prior SDK package
+DB drift remains; explicit libobs bytes only. 75 regression/contract
+tests, static policy no findings. Evidence /tmp/obs-ci-resources-*.log
+and Windows runtime-resources-proof. No installed plugin edits,
+hosted run, caller migration or push. Next dependency-aware functional
+caller pilot: exact FFmpeg source/runtime availability and isolated
+source creation with no network before considering playback.

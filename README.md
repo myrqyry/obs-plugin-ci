@@ -956,6 +956,27 @@ No frontend, actual GPU performance, asynchronous frames, HDR,
 temporal effects or physical device behavior is qualified. No
 automatic workflow gate or caller migration.
 
+For explicit module resource and locale lookup, use
+`--resource-plan plan.json` as a mutually exclusive probe mode. The
+schema-1 JSON object has locale (e.g. es-ES), files (data-root-relative
+paths mapped to expected SHA-256), strings (translation keys mapped to
+expected values), missing_files and missing_keys (lists of expected
+absences). Supply all fields; empty collections are allowed, with
+1–128 total checks, a 64 KiB plan and 16 MiB per file read limit.
+The worker starts libobs with the selected locale, uses the actual
+obs_find_module_file and obs_module_get_locale_string APIs after
+module initialization, and verifies exact paths, file hashes, lookup
+success/value and expected absences. The parent compares requested
+file identities and absences with the extracted package before and
+after execution. The report records actual file sizes/digests,
+locale observations and plan digest; collector mode is resources.
+Expected missing keys use the bool-returning API, not a comparison
+with the fallback text. Path requests are restricted to relative
+ASCII components without traversal or symlinks. This is explicit
+asset lookup, not general shader compilation, locale coverage,
+proof of translation source provenance or OS32/33 compatibility
+beyond the actual runtime tested. Trusted module code only.
+
 Every launched runtime worker now produces a separate
 `runtime-diagnostics.json` on process completion or timeout. The
 parent records the last atomic worker phase (library-load, version,
@@ -987,7 +1008,7 @@ The schema-1 manifest contains a cases array (1–128), each with a
 unique name matching a direct child evidence directory. Each case
 explicitly declares module, obs_version, target (linux-x86_64),
 archive_sha256, libobs_sha256, local_audit_engine_sha256, mode
-(registry/lifecycle/repetition/audio/video), plan_sha256 (null for
+(registry/lifecycle/repetition/audio/video/resources), plan_sha256 (null for
 registry; SHA-256 of canonical sorted-key JSON for other modes),
 expected_new_ids (typed, sorted unique lists), and
 dependency_directories (ordered absolute paths). Expected identities

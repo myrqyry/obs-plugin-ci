@@ -21,6 +21,7 @@ import tempfile
 from runtime_diagnostics import Journal, run_worker
 from runtime_lifecycle import load_plan, inspect_lifecycle, inspect_repeated_lifecycle
 from runtime_audio import load_audio_plan, start_audio, inspect_audio
+from runtime_resources import load_resource_plan, inspect_resources, verify_resource_result, snapshot_resources, verify_packaged_resources
 from runtime_video import load_video_plan, start_video, inspect_video, graphics_paths
 
 
@@ -140,7 +141,7 @@ def registry_snapshot(lib):
     return result
 
 
-def worker(library, version, binary, data, config, expected, output, plan=None, audio_plan=None, video_plan=None, journal=None):
+def worker(library, version, binary, data, config, expected, output, plan=None, audio_plan=None, video_plan=None, journal=None, resource_plan=None):
     journal.enter("library-load")
     lib = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     string = ctypes.c_char_p
@@ -157,8 +158,9 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
     lifecycle = None
     audio = None
     video = None
+    resources = None
     journal.enter("startup")
-    if not startup(b"en-US", os.fsencode(config), None):
+    if not startup((resource_plan["locale"] if resource_plan else "en-US").encode(), os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
         repeated = plan is not None and "repeat" in plan
@@ -198,6 +200,9 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
         if video_plan is not None:
             journal.enter("video")
             video = inspect_video(lib, bind, added, video_plan)
+        if resource_plan is not None:
+            journal.enter("resources")
+            resources = inspect_resources(lib, bind, module, data, resource_plan)
     except Exception as exc:
         journal.fail(exc)
         raise
@@ -217,6 +222,8 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
         result["audio"] = audio
     if video is not None:
         result["video"] = video
+    if resources is not None:
+        result["resources"] = resources
     output.write_text(json.dumps(result, indent=2))
     journal.enter("complete")
 
@@ -235,6 +242,7 @@ def main():
     parser.add_argument("--registry-id", action="append", default=[],
                         help="Require newly registered KIND=ID (input/filter/transition/output/encoder/service/source)")
     probe = parser.add_mutually_exclusive_group()
+    probe.add_argument("--resource-plan", type=Path, help="Explicit module resource and locale expectations")
     probe.add_argument("--video-plan", type=Path, help="Explicit offscreen video filter plan")
     probe.add_argument("--audio-plan", type=Path, help="Explicit deterministic source audio filter plan")
     probe.add_argument("--lifecycle-plan", type=Path, help="Explicit private non-video source lifecycle plan")
@@ -247,6 +255,7 @@ def main():
     plan = load_plan(args.lifecycle_plan) if args.lifecycle_plan else None
     audio_plan = load_audio_plan(args.audio_plan) if args.audio_plan else None
     video_plan = load_video_plan(args.video_plan) if args.video_plan else None
+    resource_plan = load_resource_plan(args.resource_plan) if args.resource_plan else None
     root = args.output.absolute()
     root.mkdir(parents=True, exist_ok=False)
     library = args.libobs.resolve(strict=True)
@@ -302,10 +311,15 @@ def main():
             video_path = work / "video-plan.json"
             video_path.write_text(json.dumps(video_plan, sort_keys=True))
             command.extend(["", "", str(video_path)])
+        if resource_plan is not None:
+            packaged_resources = snapshot_resources(data, resource_plan)
+            resource_path = work / "resource-plan.json"
+            resource_path.write_text(json.dumps(resource_plan, sort_keys=True))
+            command.extend(["", "", "", str(resource_path)])
         diagnostics = run_worker(command, env, work, root / "runtime.log",
                                  result_path.with_name("worker-status.json"), timeout=args.timeout_seconds)
-        selected_plan = video_plan or audio_plan or plan
-        mode = ("video" if video_plan else "audio" if audio_plan else
+        selected_plan = resource_plan or video_plan or audio_plan or plan
+        mode = ("resources" if resource_plan else "video" if video_plan else "audio" if audio_plan else
                 "repetition" if plan and "repeat" in plan else "lifecycle" if plan else "registry")
         diagnostics.update(module=args.module, obs_version=args.obs_version, target="linux-x86_64",
                            archive_sha256=receipt["sha256"], libobs_sha256=lib_hash,
@@ -341,6 +355,9 @@ def main():
                 if video.get("plan_sha256") != hashlib.sha256(json.dumps(video_plan, sort_keys=True).encode()).hexdigest() or set(video.get("stages", {})) != {"baseline", "filtered", "detached"} or digest(graphics) != graphics_hash:
                     raise ValueError("Missing, incomplete or changed video evidence")
                 video["graphics_module_sha256"] = graphics_hash
+            if resource_plan is not None:
+                verify_resource_result(result.get("resources", {}), resource_plan)
+                verify_packaged_resources(packaged_resources, data, resource_plan)
             if digest(library) != lib_hash or digest(engine) != engine_hash:
                 raise ValueError("Runtime library or audit engine changed during qualification")
             result.update(schema=1, scope="isolated-libobs-module-initialization",
@@ -369,7 +386,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) in (9, 10, 11, 12) and sys.argv[1] == "--worker":
+        if len(sys.argv) in (9, 10, 11, 12, 13) and sys.argv[1] == "--worker":
             _, _, library, version, binary, data, config, ids, output, *plan = sys.argv
             import resource
             resource.setrlimit(resource.RLIMIT_CORE, (0,0))
@@ -379,7 +396,8 @@ if __name__ == "__main__":
                 worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output),
                        load_plan(Path(plan[0])) if plan and plan[0] else None,
                        load_audio_plan(Path(plan[1])) if len(plan) >= 2 and plan[1] else None,
-                       load_video_plan(Path(plan[2])) if len(plan) == 3 else None, journal)
+                       load_video_plan(Path(plan[2])) if len(plan) >= 3 and plan[2] else None, journal,
+                       load_resource_plan(Path(plan[3])) if len(plan) == 4 else None)
             except Exception as exc:
                 journal.fail(exc)
                 raise
