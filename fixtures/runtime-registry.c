@@ -1,9 +1,34 @@
 // Real registration fixture, deliberately no graphics/frontend or device I/O.
 #include <obs-module.h>
+#include <stdlib.h>
 OBS_DECLARE_MODULE()
 static const char *name(void *unused) { (void)unused; return "Registry probe"; }
+static void defaults(obs_data_t *settings) { obs_data_set_default_int(settings, "level", 4); }
+static obs_properties_t *properties(void *data)
+{
+    (void)data;
+    obs_properties_t *props = obs_properties_create();
+    obs_properties_add_int(props, "level", "Level", 0, 100, 1);
+    return props;
+}
 static void *source_create(obs_data_t *settings, obs_source_t *source)
-{ (void)settings; return source; }
+{
+    (void)source;
+    int *level = malloc(sizeof(*level));
+    if (level) *level = (int)obs_data_get_int(settings, "level");
+    return level;
+}
+static void update(void *data, obs_data_t *settings)
+{
+    int *level = data;
+    *level = (int)obs_data_get_int(settings, "level");
+    blog(LOG_INFO, "fixture update: %d", *level);
+}
+static void source_destroy(void *data)
+{
+    blog(LOG_INFO, "fixture destroy: %d", *(int *)data);
+    free(data);
+}
 static void destroy(void *data) { (void)data; }
 static void *output_create(obs_data_t *settings, obs_output_t *output)
 { (void)settings; return output; }
@@ -15,7 +40,8 @@ bool obs_module_load(void)
     struct obs_source_info input = {
         .id = "registry_input", .type = OBS_SOURCE_TYPE_INPUT,
         .output_flags = OBS_SOURCE_AUDIO, .get_name = name,
-        .create = source_create, .destroy = destroy,
+        .create = source_create, .destroy = source_destroy,
+        .get_defaults = defaults, .get_properties = properties, .update = update,
     };
     struct obs_source_info filter = input;
     filter.id = "registry_filter";

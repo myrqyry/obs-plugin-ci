@@ -1549,3 +1549,36 @@ Rust parity suites passed; static policy clean. No normal OBS startup,
 installation, push or migration. Next #57–63 explicit isolated source
 creation/settings/property/update/release checks, then audio/video
 fixtures, with no implied frontend or device qualification.
+
+
+## 2026-12-03 — Explicit private source/filter lifecycle (#57–63 first slice)
+
+Added scripts/runtime_lifecycle.py and optional --lifecycle-plan on
+runtime_smoke. Schema-1 bounded plan (16 cases/64 KiB, explicit scalar
+defaults/update values and required top-level property names); newly
+registered input and optional filter only. Reject video flags because
+updates are deferred until a video tick. Private object creation,
+default/property observations, actual synchronous update signal (not
+just settings merge), updated settings assertions, filter attachment/
+lookup/count/parent and removal, strong-reference release, weak expiry
+and destruction signal with callback lifetimes retained until libobs
+shutdown. Separate lifecycle section with canonical plan SHA256;
+existing registry-only path unchanged. No audio/video processing,
+nested property inspection, frontend or device qualification. Destroy
+signal precedes plugin callback; fixture logs independently confirm
+actual update and destroy callbacks and successful shutdown.
+
+RED real fixture missing lifecycle option, then missing plan digest.
+GREEN six runtime boundary tests including actual freshly compiled
+registry fixture against explicit OBS32.2.0 library, level 4 -> 9 input
+and 4 -> 12 filter, attached/detached, update and destroy signals,
+expired weak refs, fixture update/destroy log values, nonexistent
+required property and wrong typed registration rejection. Prior SDK
+environment receipt remains invalid due to package_db_sha256 drift;
+no verified cache reuse claim. Explicit libobs runtime version/hash.
+Evidence /tmp/obs-ci-lifecycle-*.log and Windows runtime-lifecycle-proof.
+Existing install, upgrade, workflow, audit, qualification and Rust
+parity suites passed; no normal OBS startup, installed plugin change,
+hosted run, migration or push. Next explicit graphics/audio pipeline
+fixtures and structured log/error capture; avoid treating source
+registration or lifecycle alone as functional media processing.

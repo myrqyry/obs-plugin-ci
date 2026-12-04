@@ -30,6 +30,26 @@ class RuntimeBoundary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "input"):
             registry_delta({"input": set()}, {"input": {"x"}}, {"input": ["example"]})
 
+    def test_lifecycle_plan_validation(self):
+        from runtime_lifecycle import load_plan
+        spec = {"id": "probe", "defaults": {"level": 4}, "properties": ["level"],
+                "update": {"level": 9}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "plan.json"
+            def plan(case):
+                return {"schema": 1, "cases": [case]}
+            good = plan({"input": spec})
+            path.write_text(json.dumps(good))
+            self.assertEqual(load_plan(path), good)
+            for invalid in (plan({"filter": spec}), plan({"input": {**spec, "update": {}}}),
+                            plan({"input": {**spec, "update": {"level": float("nan")}}}),
+                            plan({"input": {**spec, "properties": ["level", "level"]}}),
+                            plan({"input": {**spec, "defaults": {"level": 2**63}}}),
+                            plan({"input": {**spec, "id": "../probe"}})):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    load_plan(path)
+
     @unittest.skipUnless(os.getenv("OBS_CI_REGISTRY_SDK") and sys.platform == "linux",
                          "explicit real Linux OBS SDK required")
     def test_real_registry_package(self):
@@ -71,6 +91,44 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertTrue(report["shutdown_completed"])
             self.assertFalse(report["frontend_verified"])
             self.assertEqual({x["display_name"] for x in report["registry"]["source_metadata"]}, {"Registry probe"})
+            plan = root / "lifecycle.json"
+            plan.write_text(json.dumps({"schema": 1, "cases": [{
+                "input": {"id": "registry_input", "defaults": {"level": 4},
+                          "properties": ["level"], "update": {"level": 9}},
+                "filter": {"id": "registry_filter", "defaults": {"level": 4},
+                           "properties": ["level"], "update": {"level": 12}}
+            }]}))
+            lifecycle = root / "lifecycle"
+            result = subprocess.run([*command, "--registry-id", "input=registry_input",
+                                     "--registry-id", "filter=registry_filter",
+                                     "--lifecycle-plan", str(plan), "--output", str(lifecycle)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lifecycle_report = json.loads((lifecycle / "runtime.json").read_text())["lifecycle"]
+            import hashlib
+            expected_hash = hashlib.sha256(json.dumps(json.loads(plan.read_text()), sort_keys=True).encode()).hexdigest()
+            self.assertEqual(lifecycle_report["plan_sha256"], expected_hash)
+            observed = lifecycle_report["cases"][0]
+            self.assertTrue(observed["attached"])
+            self.assertTrue(observed["detached"])
+            for role, level in (("input", 9), ("filter", 12)):
+                self.assertTrue(observed[role]["weak_expired"])
+                self.assertTrue(observed[role]["destroy_signal"])
+                self.assertTrue(observed[role]["update_signal"])
+                self.assertEqual(observed[role]["updated_settings"]["level"], level)
+            log = (lifecycle / "runtime.log").read_text()
+            for event in ("fixture update: 9", "fixture update: 12", "fixture destroy: 9", "fixture destroy: 12"):
+                self.assertIn(event, log)
+            invalid_plan = json.loads(plan.read_text())
+            invalid_plan["cases"][0]["filter"]["properties"] = ["missing"]
+            plan.write_text(json.dumps(invalid_plan))
+            failed = root / "failed-lifecycle"
+            result = subprocess.run([*command, "--registry-id", "input=registry_input",
+                                     "--lifecycle-plan", str(plan), "--output", str(failed)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((failed / "runtime.json").exists())
+            self.assertIn("Missing required properties", (failed / "runtime.log").read_text())
             bad = root / "bad"
             denied = subprocess.run([*command, "--registry-id", "output=registry_input", "--output", str(bad)],
                                     capture_output=True, text=True)

@@ -17,6 +17,8 @@ import sys
 import tarfile
 import tempfile
 
+from runtime_lifecycle import load_plan, inspect_lifecycle
+
 
 def digest(path):
     with path.open("rb") as f:
@@ -134,7 +136,7 @@ def registry_snapshot(lib):
     return result
 
 
-def worker(library, version, binary, data, config, expected, output):
+def worker(library, version, binary, data, config, expected, output, plan=None):
     lib = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     string = ctypes.c_char_p
     ptr = ctypes.c_void_p
@@ -145,6 +147,8 @@ def worker(library, version, binary, data, config, expected, output):
     shutdown = bind(lib, "obs_shutdown", None)
     open_module = bind(lib, "obs_open_module", ctypes.c_int, ctypes.POINTER(ptr), string, string)
     init_module = bind(lib, "obs_init_module", ctypes.c_bool, ptr)
+    callbacks = []
+    lifecycle = None
     if not startup(b"en-US", os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
@@ -165,15 +169,20 @@ def worker(library, version, binary, data, config, expected, output):
             source_metadata.append({"id": name, "display_name": value.decode("utf-8") if value else None,
                                     "output_flags": flags(name.encode("utf-8")),
                                     "kinds": [kind for kind in ("input", "filter", "transition") if name in added[kind]]})
+        if plan is not None:
+            lifecycle = inspect_lifecycle(lib, bind, added, plan, callbacks)
     finally:
         shutdown()
-    output.write_text(json.dumps({"libobs_version": actual, "registered_source_ids": added["source"],
+    result = {"libobs_version": actual, "registered_source_ids": added["source"],
                                   "registry": {"schema": 1, "expected_new_ids": expected,
                                                "before": {k: sorted(v) for k, v in before.items()},
                                                "after": {k: sorted(v) for k, v in after.items()},
                                                "added": added, "source_metadata": source_metadata},
                                   "module_opened": True, "module_initialized": True,
-                                  "shutdown_completed": True}, indent=2))
+                                  "shutdown_completed": True}
+    if lifecycle is not None:
+        result["lifecycle"] = lifecycle
+    output.write_text(json.dumps(result, indent=2))
 
 
 def main():
@@ -189,11 +198,13 @@ def main():
     parser.add_argument("--source-id", action="append", default=[])
     parser.add_argument("--registry-id", action="append", default=[],
                         help="Require newly registered KIND=ID (input/filter/transition/output/encoder/service/source)")
+    parser.add_argument("--lifecycle-plan", type=Path, help="Explicit private non-video source lifecycle plan")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise ValueError("Linux x86_64 runtime required")
     expected = registry_requirements(args.source_id, args.registry_id)
+    plan = load_plan(args.lifecycle_plan) if args.lifecycle_plan else None
     root = args.output.absolute()
     root.mkdir(parents=True, exist_ok=False)
     library = args.libobs.resolve(strict=True)
@@ -232,10 +243,20 @@ def main():
         command = ["xvfb-run", "-a", sys.executable, str(Path(__file__).resolve()), "--worker",
                    str(library), args.obs_version, str(binary), str(data), str(work / "config"),
                    json.dumps(expected), str(result_path)]
+        if plan is not None:
+            plan_path = work / "lifecycle-plan.json"
+            plan_path.write_text(json.dumps(plan, sort_keys=True))
+            command.append(str(plan_path))
         with (root / "runtime.log").open("wb") as log:
             subprocess.run(command, env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT,
                            timeout=60, check=True)
         result = json.loads(result_path.read_text())
+        if plan is not None:
+            lifecycle = result.get("lifecycle", {})
+            if lifecycle.get("scope") != "private-source-non-video-lifecycle" or len(lifecycle.get("cases", [])) != len(plan["cases"]):
+                raise ValueError("Missing or incomplete lifecycle evidence")
+            lifecycle["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+
         if digest(library) != lib_hash or digest(engine) != engine_hash:
             raise ValueError("Runtime library or audit engine changed during qualification")
         result.update(schema=1, scope="isolated-libobs-module-initialization",
@@ -256,9 +277,10 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 9 and sys.argv[1] == "--worker":
-            _, _, library, version, binary, data, config, ids, output = sys.argv
-            worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output))
+        if len(sys.argv) in (9, 10) and sys.argv[1] == "--worker":
+            _, _, library, version, binary, data, config, ids, output, *plan = sys.argv
+            worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output),
+                   load_plan(Path(plan[0])) if plan else None)
         else:
             main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

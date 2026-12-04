@@ -805,6 +805,52 @@ supplied Linux OBS 32.2.0 SDK bytes (build the Rust debug CLI first):
 Without that environment variable the real SDK case is skipped; the
 other boundary and registry contract tests run normally.
 
+For explicit non-video source lifecycle checks, add
+`--lifecycle-plan /path/to/plan.json` to the runtime smoke invocation.
+For example, the checked-in registry fixture accepts:
+
+```json
+{
+  "schema": 1,
+  "cases": [
+    {
+      "input": {
+        "id": "registry_input",
+        "defaults": {"level": 4},
+        "properties": ["level"],
+        "update": {"level": 9}
+      },
+      "filter": {
+        "id": "registry_filter",
+        "defaults": {"level": 4},
+        "properties": ["level"],
+        "update": {"level": 12}
+      }
+    }
+  ]
+}
+```
+
+Each case selects a newly registered input and optionally a newly
+registered filter. Required defaults and updated settings are explicit
+scalar values; named top-level properties must exist. The worker
+creates private objects, requires a synchronous update signal (a
+nonnull OBS source pointer or merged settings alone is not sufficient
+evidence of plugin creation/update), verifies filter lookup/count/parent
+on attachment and detachment, releases strong references and checks
+weak-reference expiry and destruction signals before shutdown. The
+fixture additionally verifies the plugin's own update/destroy logs.
+The report includes observed fields, property type codes and canonical
+JSON plan SHA-256. The plan is limited to 16 cases and 64 KiB, and each
+object to 64 required settings/properties. Video-flagged objects are
+rejected because their updates require a video tick. No graphics/audio
+pipeline initialization, nested property validation, media output,
+device operation or full runtime qualification is implied. Destruction
+signals precede plugin teardown; the worker must also exit normally
+after shutdown. Only run explicitly trusted modules and plans, since
+create/update/property callbacks execute native plugin code.
+
+
 
 For isolated real installer testing, snapshot the known old-owned tree and
 the expected-new tree mapped to the installer's destination layout, and
