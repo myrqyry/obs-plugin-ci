@@ -1136,3 +1136,41 @@ reuse. No claim that discovery, absent candidates, linker, compiler
 subprocesses or runtime dependencies are exhaustively captured.
 Next package attribution and closure tests; keep conservative cache
 identity unchanged. No push or hosted qualification.
+
+
+## 2026-12-03 — Package attribution and actual SDK syscall observation (#13)
+
+Added sdk_dependency_packages.py and sdk_dependency_trace.py as explicitly
+non-authoritative diagnostics. Exact current dpkg file-list membership
+for observed and resolved paths, merged-/usr aliases, multiarch/multiple
+owners, missing-list and unattributed counts, inventory digest validation
+and before/after dpkg status hash. Trace reader limits input size/count
+and recognizes successful absolute fd opens and absolute execve from
+trusted per-PID strace output; no claim of complete trace parsing or
+consumed dependency closure. No change to cache keys, receipts or callers.
+
+Actual pinned OBS32.2.0 legacy-core metadata inventory: all 784 files
+attributed, 127 distinct package owners, 72 paths with multiple owners,
+5198 installed packages, 2 missing package lists. dpkg status matched
+original SDK receipt. Separate fresh pinned SDK prepared under strace in
+/dev/shm/obs-ci-sdk-evidence.VxAjHK/trace.UAJhWW, exact receipt reverified.
+1398 per-PID logs; 1598 currently regular external observed paths, 416
+owners, 323 additional owners not in metadata inventory (union 450),
+4 unattributed paths, including local libobs pkg-config metadata and
+system loader/package metadata. Actual cc1, cc1plus, collect2 observed.
+Trace also includes CMake/pkg-config discovery reads, not necessarily
+linked dependencies. Skips: 6352 scratch, 151 pseudo, 22 non-regular.
+Reproduced both trace reports byte-identically via new scripts. Raw
+compressed trace, reports and verified receipt/build log retained on
+Windows in prior evidence directory, TRACE-SHA256SUMS verified.
+No root-space cleanup or system changes.
+
+RED missing commands. GREEN 5/5 dependency evidence tests (actual
+CMake/Ninja fixture, real dpkg attribution and unowned path, tampered
+inventory rejection, literal/multiarch/alias test, trace parsing and
+attribution), 30/30 workflow, 5/5 workflow audit, static policy clean.
+Logs /tmp/obs-ci-deps-package-*.log. No hosted run or push.
+Next: classify actual compiler/linker discovery vs incidental accesses,
+account for negative lookups and search paths, test dependency closure on
+clean runner. 127 observed package owners demonstrably insufficient as a
+cache identity. Full conservative package fingerprint stays in effect.

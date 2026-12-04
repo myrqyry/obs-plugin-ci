@@ -798,6 +798,37 @@ the cache, compiler subprocesses and implicit runtime dependencies may
 be missing. It must not replace the full package database fingerprint.
 Fresh pinned SDK observation still requires a successful SDK build.
 
+Map a saved inventory to current installed Debian package file lists:
+
+    python3 scripts/sdk_dependency_packages.py sdk-dependencies.json > sdk-packages.json
+
+The tool validates the inventory digest, matches literal original and
+resolved path names (including verified merged-/usr aliases), preserves
+multiarch identities and multiple owners, and records installed package
+versions, unattributed files and missing package lists. It checks that the
+dpkg status digest is unchanged during attribution. This is current file-list
+membership, not verified package provenance, and does not establish what
+bytes were consumed at build time.
+
+For a deeper investigation, collect per-PID logs of a trusted fresh SDK
+build, outside the install receipt, using strace:
+
+    strace -ff -qq -yy -s 4096 -e trace=open,openat,openat2,execve,execveat -o /path/to/logs/trace obs-ci sdk-prepare --obs-version 32.2.0 --recipe legacy-core --cache /path/to/cache --work /path/to/new-work
+    python3 scripts/sdk_dependency_trace.py /path/to/logs --exclude-root /path/to/scratch > sdk-trace.json
+    python3 scripts/sdk_dependency_packages.py sdk-trace.json > sdk-trace-packages.json
+
+Create the log directory first; keep the cache and workspace under the
+explicit scratch root. The parser records currently regular external files
+from successful opens with absolute returned descriptor paths and successful
+absolute execve paths. Scratch files, pseudo-filesystems, unresolved paths,
+and non-regular files are counted separately. Relative or escaped exec
+paths, execveat, failed lookups and unsupported trace syntax are not inferred.
+An open can be a discovery candidate or output rather than a consumed input;
+the full process tree includes preparation overhead. Reports are limited
+observations, never authoritative cache keys. Keep raw trace logs private
+as they may contain local paths and command arguments.
+
+
 
 
 The parent of --work must exist. A fresh preparation checks at least
