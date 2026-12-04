@@ -841,3 +841,31 @@ fn audit_rejects_excessive_depth_in_both_formats() {
         );
     }
 }
+
+#[test]
+fn streaming_tar_requires_matching_manifest_before_any_receipt() {
+    let dir = tempdir().unwrap();
+    let archive = dir.path().join("example-test.tar.gz");
+    tar_package(&archive, &[("example/module", b"payload")]);
+    let valid = fs::read(archive.with_file_name("SHA256SUMS")).unwrap();
+    let mut wrong = valid.clone();
+    wrong[0] = if wrong[0] == b'a' { b'b' } else { b'a' };
+    fs::write(archive.with_file_name("SHA256SUMS"), wrong).unwrap();
+    for command in ["audit", "payload-manifest"] {
+        let result = cli().arg(command).arg(&archive).output().unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        assert!(result.stdout.is_empty(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("SHA-256 mismatch"),
+            "{result:?}"
+        );
+    }
+    fs::write(archive.with_file_name("SHA256SUMS"), valid).unwrap();
+    let result = cli().arg("audit").arg(&archive).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let receipt: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        receipt["sha256"],
+        format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()))
+    );
+}

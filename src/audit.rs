@@ -206,6 +206,106 @@ pub(crate) fn digest(file: &mut impl Read) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
+// Hash the exact compressed bytes fed to the decoder, not re-encoded tar
+// contents. A forward-only reader suffices; successful inspection must also
+// drain the decoder, including every gzip trailer.
+struct HashingReader<R> {
+    inner: BudgetReader<R>,
+    hash: Sha256,
+}
+
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let size = self.inner.read(buffer)?;
+        self.hash.update(&buffer[..size]);
+        Ok(size)
+    }
+}
+
+fn expected_archive_digest<'a>(manifest: &'a str, name: &str) -> Result<&'a str> {
+    let suffix = format!("  {name}\n");
+    let expected = manifest
+        .strip_suffix(&suffix)
+        .ok_or("Archive name or SHA-256 mismatch")?;
+    if expected.len() != 64
+        || !expected
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("Archive name or SHA-256 mismatch".into());
+    }
+    Ok(expected)
+}
+
+fn verify_archive_digest(actual: &str, expected: &str) -> Result<()> {
+    if actual != expected {
+        return Err("Archive name or SHA-256 mismatch".into());
+    }
+    Ok(())
+}
+
+fn inspect_tar_stream(
+    reader: impl Read,
+    bytes: u64,
+    members: &mut Members,
+    hash_members: bool,
+    capture: Option<&str>,
+) -> Result<String> {
+    let reader = HashingReader {
+        inner: BudgetReader::new(reader, bytes),
+        hash: Sha256::new(),
+    };
+    let decoder = BudgetReader::new(MultiGzDecoder::new(reader), decoded_budget(bytes));
+    let mut package = tar::Archive::new(decoder);
+    let mut global_header_seen = false;
+    for entry in package.entries()? {
+        let mut entry = entry?;
+        let kind = entry.header().entry_type();
+        if kind.is_pax_global_extensions() {
+            // Git archive emits a leading global comment with its commit ID.
+            // Do not permit metadata that changes member paths, sizes or types.
+            if global_header_seen || !members.entries.is_empty() || entry.size() > 4096 {
+                return Err("Unexpected global PAX header".into());
+            }
+            global_header_seen = true;
+            let extensions = entry.pax_extensions()?.ok_or("Missing PAX metadata")?;
+            let mut comment_seen = false;
+            for extension in extensions {
+                let extension = extension?;
+                if extension.key_bytes() != b"comment" || comment_seen {
+                    return Err("Unsupported global PAX metadata".into());
+                }
+                comment_seen = true;
+            }
+            if !comment_seen {
+                return Err("Empty global PAX metadata".into());
+            }
+            continue;
+        }
+
+        let member_name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
+        if !(kind.is_file() || kind.is_dir()) {
+            return Err(format!("Unsupported tar member type: {member_name:?}").into());
+        }
+        members.add(&member_name, kind.is_dir(), entry.size())?;
+        if capture == Some(member_name.as_str()) && kind.is_file() {
+            members.captured = Some(read_module(&mut entry)?);
+        } else if hash_members && kind.is_file() {
+            members.hashes.insert(member_name, digest(&mut entry)?);
+        } else {
+            io::copy(&mut entry, &mut io::sink())?;
+        }
+    }
+    // Drain the decoder so a bad/truncated gzip footer cannot pass.
+    let mut decoder = package.into_inner();
+    io::copy(&mut decoder, &mut io::sink())?;
+    let reader = decoder.inner.into_inner();
+    if reader.inner.remaining != 0 {
+        return Err("Archive compressed size changed while reading".into());
+    }
+    Ok(format!("{:x}", reader.hash.finalize()))
+}
+
 fn inspect(
     path: &Path,
     source: bool,
@@ -221,20 +321,27 @@ fn inspect(
     if bytes > MAX_ARCHIVE_BYTES {
         return Err("Archive compressed size limit exceeded".into());
     }
-    let sha256 = digest(&mut file)?;
     let manifest = bounded_text(
         &path.with_file_name("SHA256SUMS"),
         MAX_PATH_BYTES as u64 + 128,
-    )?;
-    if manifest.replace("\r\n", "\n") != format!("{sha256}  {name}\n") {
-        return Err("Archive name or SHA-256 mismatch".into());
-    }
-    file.seek(SeekFrom::Start(0))?;
+    )?
+    .replace("\r\n", "\n");
+    let expected = expected_archive_digest(&manifest, name)?;
+    let sha256;
     let mut members = Members::default();
     if source && !name.ends_with("-source.tar.gz") {
         return Err("Expected a -source.tar.gz package".into());
     }
     if name.ends_with(".zip") {
+        // ZIP central-directory access requires seeking. Keep its existing
+        // hash-first path rather than buffering an entire large package.
+        let mut compressed = BudgetReader::new(&mut file, bytes);
+        sha256 = digest(&mut compressed)?;
+        if compressed.remaining != 0 {
+            return Err("Archive compressed size changed while reading".into());
+        }
+        verify_archive_digest(&sha256, expected)?;
+        file.seek(SeekFrom::Start(0))?;
         let mut package = zip::ZipArchive::new(file)?;
         if package.len() > MAX_MEMBERS {
             return Err("Archive member count limit exceeded".into());
@@ -283,49 +390,8 @@ fn inspect(
             }
         }
     } else if name.ends_with(".tar.gz") {
-        let decoder = BudgetReader::new(MultiGzDecoder::new(file), decoded_budget(bytes));
-        let mut package = tar::Archive::new(decoder);
-        let mut global_header_seen = false;
-        for entry in package.entries()? {
-            let mut entry = entry?;
-            let kind = entry.header().entry_type();
-            if kind.is_pax_global_extensions() {
-                // Git archive emits a leading global comment with its commit ID.
-                // Do not permit metadata that changes member paths, sizes or types.
-                if global_header_seen || !members.entries.is_empty() || entry.size() > 4096 {
-                    return Err("Unexpected global PAX header".into());
-                }
-                global_header_seen = true;
-                let extensions = entry.pax_extensions()?.ok_or("Missing PAX metadata")?;
-                let mut comment_seen = false;
-                for extension in extensions {
-                    let extension = extension?;
-                    if extension.key_bytes() != b"comment" || comment_seen {
-                        return Err("Unsupported global PAX metadata".into());
-                    }
-                    comment_seen = true;
-                }
-                if !comment_seen {
-                    return Err("Empty global PAX metadata".into());
-                }
-                continue;
-            }
-
-            let member_name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
-            if !(kind.is_file() || kind.is_dir()) {
-                return Err(format!("Unsupported tar member type: {member_name:?}").into());
-            }
-            members.add(&member_name, kind.is_dir(), entry.size())?;
-            if capture == Some(member_name.as_str()) && kind.is_file() {
-                members.captured = Some(read_module(&mut entry)?);
-            } else if hash_members && kind.is_file() {
-                members.hashes.insert(member_name, digest(&mut entry)?);
-            } else {
-                io::copy(&mut entry, &mut io::sink())?;
-            }
-        }
-        // Drain the decoder so a bad/truncated gzip footer cannot pass.
-        io::copy(&mut package.into_inner(), &mut io::sink())?;
+        sha256 = inspect_tar_stream(file, bytes, &mut members, hash_members, capture)?;
+        verify_archive_digest(&sha256, expected)?;
     } else {
         return Err("Unsupported package extension".into());
     }
@@ -548,6 +614,79 @@ mod limits_tests {
         compressed.pop();
         let mut corrupt = BudgetReader::new(MultiGzDecoder::new(compressed.as_slice()), 6);
         assert!(io::copy(&mut corrupt, &mut io::sink()).is_err());
+    }
+
+    #[test]
+    fn tar_stream_hashes_exact_compressed_bytes_without_seek() {
+        use std::io::Write;
+        struct ForwardOnly<'a>(&'a [u8]);
+        impl Read for ForwardOnly<'_> {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                let n = out.len().min(11);
+                self.0.read(&mut out[..n])
+            }
+        }
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut tar = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(7);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, "example/module", &b"payload"[..])
+            .unwrap();
+        let mut bytes = tar.into_inner().unwrap().finish().unwrap();
+        // Include an additional valid gzip member of tar padding after EOF.
+        let mut padding = flate2::write::GzEncoder::new(&mut bytes, flate2::Compression::default());
+        padding.write_all(&[0; 512]).unwrap();
+        padding.finish().unwrap();
+        let mut members = Members::default();
+        let sha = inspect_tar_stream(
+            ForwardOnly(&bytes),
+            bytes.len() as u64,
+            &mut members,
+            true,
+            None,
+        )
+        .unwrap();
+        assert_eq!(sha, format!("{:x}", Sha256::digest(&bytes)));
+        assert_eq!(
+            members.hashes["example/module"],
+            format!("{:x}", Sha256::digest(b"payload"))
+        );
+        assert_eq!(members.entries.len(), 1);
+        // Neither a corrupt footer nor an input shorter than the original
+        // metadata length may produce a successful digest.
+        let mut truncated = bytes.clone();
+        truncated.pop();
+        assert!(
+            inspect_tar_stream(
+                ForwardOnly(&truncated),
+                truncated.len() as u64,
+                &mut Members::default(),
+                false,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            inspect_tar_stream(
+                ForwardOnly(&bytes),
+                bytes.len() as u64 + 1,
+                &mut Members::default(),
+                false,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            inspect_tar_stream(
+                ForwardOnly(&bytes),
+                bytes.len() as u64 - 1,
+                &mut Members::default(),
+                false,
+                None
+            )
+            .is_err()
+        );
     }
 
     #[test]

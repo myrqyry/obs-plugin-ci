@@ -304,6 +304,15 @@ including payload-manifest generation and native-module inspection:
   to 16 MiB and 100,000 entries with the same path length/depth ceilings.
   The existing 128 MiB captured-module inspection limit is unchanged.
 
+Tar/gzip inspection now hashes the compressed input as it is decoded,
+using one forward-only pass. The checksum manifest's exact name and
+digest syntax are checked first, and the computed digest is compared
+before any receipt or payload manifest is returned. Consequently, a
+well-formed but incorrect checksum may incur bounded decompression
+work before rejection. All gzip trailers must still validate; compressed
+byte counts must match the initial file size. ZIP retains its hash-first,
+seek-based inspection rather than buffering an entire archive.
+
 Declared ZIP sizes are checked against actual bytes while draining members;
 valid data-descriptor ZIPs remain supported. The budget reader distinguishes
 actual EOF from a limit being reached, so integrity/footer checks cannot

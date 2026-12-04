@@ -994,3 +994,33 @@ headers/libs), then #1 catalog/#88 capability negotiation and #14/#16
 cost-aware engine cache/Linux gate. Static ABI #25–29 and cross-platform
 CTest #47 follow with explicit hosted pilot. Remaining review items
 stay proposed, not implemented or guaranteed; no broad pin migrations.
+
+
+## 2026-12-03 — Single-pass tar/gzip audit (#17, tar portion)
+
+Continued from bdcd5eb. HashingReader wraps the compressed byte budget
+and feeds MultiGzDecoder; the decoded budget and tar member policy are
+unchanged. Drain the entire decoder before finalizing the SHA-256,
+check exact compressed byte count, compare the expected manifest digest
+before returning any receipt or payload. Manifest syntax/name checked
+before parsing. Well-formed but incorrect digests now may incur bounded
+decompression work before rejection; no output is published. ZIP remains
+hash-first and seek-based, with compressed size checks. No full-archive
+buffer, new dependencies, receipt schema or CLI changes.
+
+RED forward-only test missing streaming path. GREEN 9 unit + 20 CLI
+tests, 5 Python/Rust parity, 6 qualification, 6 managed-install and 4
+capture tests; pinned Rust 1.93.1 locked offline fmt/clippy/build;
+workflow audit clean. Forward-only 11-byte chunks, concatenated gzip,
+corrupt footer, compressed size mismatch, wrong checksum/no output,
+per-member digest tests. Actual CLI strace on deterministic 8 MiB
+fixture: archive 8391384 bytes, read exactly 8391384, zero seeks,
+digest a1e48cfb6a7ee25b17f31a8c67d969e4b8457c30de1280d8cf2bca0581809b44.
+Evidence /tmp/obs-ci-stream-proof.bo9ihv76 and /tmp/obs-ci-stream-*.log.
+Read volume reduction only, not a wall-clock benchmark.
+
+Remaining #17 ZIP random-access optimization; #30 hidden parser metadata
+allocation limits, including gzip header parsing, still open. Next
+high-ROI slice #39 hash-pinned Python tooling (verify transitive and
+platform wheel coverage), followed by #13/#83 scoped SDK fingerprints.
+No publication, hosted qualification or caller pin changes.
