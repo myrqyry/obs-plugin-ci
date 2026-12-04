@@ -850,6 +850,40 @@ signals precede plugin teardown; the worker must also exit normally
 after shutdown. Only run explicitly trusted modules and plans, since
 create/update/property callbacks execute native plugin code.
 
+For deterministic post-filter audio capture, use `--audio-plan`
+instead of --lifecycle-plan. It initializes isolated libobs audio at
+48 kHz stereo, creates a newly registered audio-only input and filter
+using default settings, submits the same explicit planar float block
+through obs_source_output_audio before attachment, with the filter
+attached, and after removal, and captures actual output with
+obs_source_add_audio_capture_callback. Example for the registry fixture:
+
+```json
+{
+  "schema": 1,
+  "input": "registry_input",
+  "filter": "registry_filter",
+  "input_samples": [[0.5, -0.5], [0.25, -0.25]],
+  "expected_samples": [[0.125, -0.125], [0.0625, -0.0625]],
+  "tolerance": 0.000001
+}
+```
+
+Both planes must have the same length (1–4096 frames), finite samples
+in [-1,1], and an expected response distinguishable from bypass at the
+specified absolute tolerance (positive, at most 0.01). Each stage must
+produce exactly one synchronous unmuted capture with the expected
+frame count and finite samples. The report records actual samples,
+maximum absolute error and SHA-256 of little-endian planar float32
+bytes for each stage, plus the plan digest. Intended for synchronous
+stateless or immediate-response filter fixtures; buffering/latency,
+resampling, source-generated audio, mixer/output devices, monitoring,
+and real-time performance are not qualified. No physical audio
+capture or playback is requested by the harness. Trusted module
+callbacks may themselves access devices or other resources, so use
+explicitly approved test modules and plans only.
+
+
 
 
 For isolated real installer testing, snapshot the known old-owned tree and

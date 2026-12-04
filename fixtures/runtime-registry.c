@@ -29,6 +29,14 @@ static void source_destroy(void *data)
     blog(LOG_INFO, "fixture destroy: %d", *(int *)data);
     free(data);
 }
+static struct obs_audio_data *filter_audio(void *data, struct obs_audio_data *audio)
+{
+    float gain = *(int *)data / 16.0f;
+    for (size_t c = 0; c < MAX_AV_PLANES && audio->data[c]; ++c)
+        for (uint32_t i = 0; i < audio->frames; ++i)
+            ((float *)audio->data[c])[i] *= gain;
+    return audio;
+}
 static void destroy(void *data) { (void)data; }
 static void *output_create(obs_data_t *settings, obs_output_t *output)
 { (void)settings; return output; }
@@ -46,6 +54,7 @@ bool obs_module_load(void)
     struct obs_source_info filter = input;
     filter.id = "registry_filter";
     filter.type = OBS_SOURCE_TYPE_FILTER;
+    filter.filter_audio = filter_audio;
     struct obs_output_info output = {
         .id = "registry_output", .get_name = name,
         .create = output_create, .destroy = destroy, .start = start, .stop = stop,

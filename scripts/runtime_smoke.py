@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 
 from runtime_lifecycle import load_plan, inspect_lifecycle
+from runtime_audio import load_audio_plan, start_audio, inspect_audio
 
 
 def digest(path):
@@ -136,7 +137,7 @@ def registry_snapshot(lib):
     return result
 
 
-def worker(library, version, binary, data, config, expected, output, plan=None):
+def worker(library, version, binary, data, config, expected, output, plan=None, audio_plan=None):
     lib = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     string = ctypes.c_char_p
     ptr = ctypes.c_void_p
@@ -149,9 +150,12 @@ def worker(library, version, binary, data, config, expected, output, plan=None):
     init_module = bind(lib, "obs_init_module", ctypes.c_bool, ptr)
     callbacks = []
     lifecycle = None
+    audio = None
     if not startup(b"en-US", os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
+        if audio_plan is not None:
+            start_audio(lib, bind)
         before = registry_snapshot(lib)
         module = ptr()
         status = open_module(ctypes.byref(module), os.fsencode(binary), os.fsencode(data))
@@ -171,6 +175,8 @@ def worker(library, version, binary, data, config, expected, output, plan=None):
                                     "kinds": [kind for kind in ("input", "filter", "transition") if name in added[kind]]})
         if plan is not None:
             lifecycle = inspect_lifecycle(lib, bind, added, plan, callbacks)
+        if audio_plan is not None:
+            audio = inspect_audio(lib, bind, added, audio_plan)
     finally:
         shutdown()
     result = {"libobs_version": actual, "registered_source_ids": added["source"],
@@ -182,6 +188,8 @@ def worker(library, version, binary, data, config, expected, output, plan=None):
                                   "shutdown_completed": True}
     if lifecycle is not None:
         result["lifecycle"] = lifecycle
+    if audio is not None:
+        result["audio"] = audio
     output.write_text(json.dumps(result, indent=2))
 
 
@@ -198,13 +206,16 @@ def main():
     parser.add_argument("--source-id", action="append", default=[])
     parser.add_argument("--registry-id", action="append", default=[],
                         help="Require newly registered KIND=ID (input/filter/transition/output/encoder/service/source)")
-    parser.add_argument("--lifecycle-plan", type=Path, help="Explicit private non-video source lifecycle plan")
+    probe = parser.add_mutually_exclusive_group()
+    probe.add_argument("--audio-plan", type=Path, help="Explicit deterministic source audio filter plan")
+    probe.add_argument("--lifecycle-plan", type=Path, help="Explicit private non-video source lifecycle plan")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise ValueError("Linux x86_64 runtime required")
     expected = registry_requirements(args.source_id, args.registry_id)
     plan = load_plan(args.lifecycle_plan) if args.lifecycle_plan else None
+    audio_plan = load_audio_plan(args.audio_plan) if args.audio_plan else None
     root = args.output.absolute()
     root.mkdir(parents=True, exist_ok=False)
     library = args.libobs.resolve(strict=True)
@@ -247,6 +258,10 @@ def main():
             plan_path = work / "lifecycle-plan.json"
             plan_path.write_text(json.dumps(plan, sort_keys=True))
             command.append(str(plan_path))
+        if audio_plan is not None:
+            audio_path = work / "audio-plan.json"
+            audio_path.write_text(json.dumps(audio_plan, sort_keys=True))
+            command.extend(["", str(audio_path)])
         with (root / "runtime.log").open("wb") as log:
             subprocess.run(command, env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT,
                            timeout=60, check=True)
@@ -257,6 +272,10 @@ def main():
                 raise ValueError("Missing or incomplete lifecycle evidence")
             lifecycle["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
 
+        if audio_plan is not None:
+            audio = result.get("audio", {})
+            if audio.get("plan_sha256") != hashlib.sha256(json.dumps(audio_plan, sort_keys=True).encode()).hexdigest() or set(audio.get("stages", {})) != {"baseline", "filtered", "detached"}:
+                raise ValueError("Missing or incomplete audio evidence")
         if digest(library) != lib_hash or digest(engine) != engine_hash:
             raise ValueError("Runtime library or audit engine changed during qualification")
         result.update(schema=1, scope="isolated-libobs-module-initialization",
@@ -277,10 +296,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) in (9, 10) and sys.argv[1] == "--worker":
+        if len(sys.argv) in (9, 10, 11) and sys.argv[1] == "--worker":
             _, _, library, version, binary, data, config, ids, output, *plan = sys.argv
             worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output),
-                   load_plan(Path(plan[0])) if plan else None)
+                   load_plan(Path(plan[0])) if plan and plan[0] else None,
+                   load_audio_plan(Path(plan[1])) if len(plan) == 2 else None)
         else:
             main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

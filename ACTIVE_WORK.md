@@ -1582,3 +1582,35 @@ parity suites passed; no normal OBS startup, installed plugin change,
 hosted run, migration or push. Next explicit graphics/audio pipeline
 fixtures and structured log/error capture; avoid treating source
 registration or lifecycle alone as functional media processing.
+
+
+## 2026-12-03 — Deterministic post-filter source audio (#57–63)
+
+Added optional --audio-plan (exclusive with lifecycle), bounded
+schema-1 explicit two-plane input/expected sample vectors, tolerance
+and newly registered audio-only input/filter IDs. Uses isolated
+libobs audio initialization at 48000 Hz stereo, default object
+settings, obs_source_output_audio and actual post-filter capture
+callback. Baseline/attached/detached stages require one synchronous
+unmuted capture, exact frame count, finite samples, and pointwise
+tolerance. Expected response must distinguish from bypass; attachment
+and detachment verified. Release references and require normal
+shutdown. Report actual samples, max error, planar little-endian
+float32 digest, plan digest. No hardware capture/playback requested,
+no mixer, monitoring, source-generated audio, latency/buffering,
+resampling or performance claims. No change to default registry or
+lifecycle path.
+
+RED missing audio option; GREEN real fixture with distinct stereo
+vectors, deliberate bad expected sample rejected (no success
+receipt), invalid plans rejected, prior lifecycle/registry checks
+preserved. Additional 1024-frame x2-channel x3-stage experiment
+using real compiled/packaged registry fixture on explicit OBS32.2.0
+libobs: all 6144 samples exact, max error 0, baseline/detached SHA
+identical, filtered SHA different; gain 0.25; incorrect expectation
+rejected at error 0.25. Prior SDK environment receipt remains invalid
+(package DB changed); runtime version and libobs SHA observed, no
+verified-cache claim. Evidence /tmp/obs-ci-audio-*.log, Windows
+runtime-audio-proof. No normal OBS frontend, install, push, hosted
+run or caller migration. Next offscreen video pixel measurement,
+then structured diagnostic classification.

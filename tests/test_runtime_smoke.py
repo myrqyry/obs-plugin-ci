@@ -30,6 +30,28 @@ class RuntimeBoundary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "input"):
             registry_delta({"input": set()}, {"input": {"x"}}, {"input": ["example"]})
 
+    def test_audio_plan_validation(self):
+        from runtime_audio import load_audio_plan
+        good = {"schema": 1, "input": "input", "filter": "filter",
+                "input_samples": [[0.5, -0.5], [0.25, -0.25]],
+                "expected_samples": [[0.25, -0.25], [0.125, -0.125]], "tolerance": 1e-6}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audio.json"
+            path.write_text(json.dumps(good))
+            self.assertEqual(load_audio_plan(path), good)
+            for invalid in (
+                {**good, "expected_samples": good["input_samples"]},
+                {**good, "input_samples": [[0.5], [0.25, -0.25]]},
+                {**good, "input_samples": [[float("nan"), 0], [0, 0]]},
+                {**good, "expected_samples": [[2, 0], [0, 0]]},
+                {**good, "tolerance": 0.1},
+                {**good, "tolerance": 0},
+                {**good, "input": "../input"},
+            ):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    load_audio_plan(path)
+
     def test_lifecycle_plan_validation(self):
         from runtime_lifecycle import load_plan
         spec = {"id": "probe", "defaults": {"level": 4}, "properties": ["level"],
@@ -129,6 +151,35 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((failed / "runtime.json").exists())
             self.assertIn("Missing required properties", (failed / "runtime.log").read_text())
+            audio_plan = root / "audio.json"
+            audio = {"schema": 1, "input": "registry_input", "filter": "registry_filter",
+                     "input_samples": [[0.0, 0.5, -0.5, 1.0], [-1.0, 0.25, 0.0, 0.5]],
+                     "expected_samples": [[0.0, 0.125, -0.125, 0.25], [-0.25, 0.0625, 0.0, 0.125]],
+                     "tolerance": 0.000001}
+            audio_plan.write_text(json.dumps(audio))
+            result_dir = root / "audio"
+            result = subprocess.run([*command, "--registry-id", "filter=registry_filter",
+                                     "--audio-plan", str(audio_plan), "--output", str(result_dir)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            measured = json.loads((result_dir / "runtime.json").read_text())["audio"]
+            self.assertEqual(measured["plan_sha256"], hashlib.sha256(
+                json.dumps(audio, sort_keys=True).encode()).hexdigest())
+            self.assertEqual(measured["frames"], 4)
+            self.assertEqual(measured["sample_rate"], 48000)
+            self.assertEqual(measured["stages"]["baseline"]["samples"], audio["input_samples"])
+            self.assertEqual(measured["stages"]["filtered"]["samples"], audio["expected_samples"])
+            self.assertEqual(measured["stages"]["detached"]["samples"], audio["input_samples"])
+            self.assertEqual(measured["stages"]["filtered"]["max_abs_error"], 0)
+            audio["expected_samples"][0][1] = 0.25
+            audio_plan.write_text(json.dumps(audio))
+            failed_audio = root / "failed-audio"
+            result = subprocess.run([*command, "--registry-id", "filter=registry_filter",
+                                     "--audio-plan", str(audio_plan), "--output", str(failed_audio)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((failed_audio / "runtime.json").exists())
+            self.assertIn("filtered sample mismatch", (failed_audio / "runtime.log").read_text())
             bad = root / "bad"
             denied = subprocess.run([*command, "--registry-id", "output=registry_input", "--output", str(bad)],
                                     capture_output=True, text=True)
