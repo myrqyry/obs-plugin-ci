@@ -2164,3 +2164,21 @@ Next: publish only caller ci/shared-engine-pilot after authorization,
 check runner eligibility/annotations, observe plan/engine/build/
 collector steps, download and audit actual artifacts on success.
 No broader platform migration or default branch changes implied.
+
+## 2026-12-03 — Isolated shared-engine hosted pilot launched
+
+Continued the approved narrow qualification effort with the caller's
+separate ci/shared-engine-pilot branch, exact commit
+9859a518b85342c0a1e973df8aaa20e6c2f42aed. Rechecked local preflight
+receipts, clean caller worktree, existing immutable remote shared pin,
+absent new branch and Actions enabled. Pushed only caller pilot ref.
+Remote shared main d6f3a2e and caller master 758661f unchanged;
+shared qualification branch remains82f5fd2. No new shared push,
+PR, release, caches or production migration. Run47265995172:
+https://github.com/myrqyry/streaming-media-source/actions/runs/47265995172
+Initially in progress; hosted qualification not yet established.
+Billing access limitation unchanged. On completion verify actual
+plan/engine/build/collector jobs, download exact engine/package/
+qualification artifacts, validate pinned engine receipt and package
+hashes, independently audit and exercise actual downloaded module.
+Stop on failures/eligibility blocks, no automatic retry.
