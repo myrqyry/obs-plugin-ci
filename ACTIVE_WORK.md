@@ -1651,3 +1651,36 @@ Evidence /tmp/obs-ci-video-*.log and Windows runtime-video-proof.
 No normal OBS startup, install, push, hosted run or caller migration.
 Next structured runtime logs/error classification and lifecycle
 failure diagnostics; broader runtime qualification remains staged.
+
+
+## 2026-12-03 — Structured runtime diagnostics and process deadlines
+
+Added runtime_diagnostics.py atomic worker phase journal, first caught
+failure retained through shutdown, bounded streaming combined stdout/
+stderr (8 MiB prefix; count/flag/hash/levels on retained log), distinct
+process outcomes, parent validation rejection and incomplete-worker
+checks. Success receipt binds diagnostics digest; unchanged default
+60s worker deadline, explicit 1–300s option. Private process group
+terminated on timeout, worker TMPDIR isolated, faulthandler enabled
+and RLIMIT_CORE zero. Direct negative signal status distinguished
+from conventional wrapper 128+n status (possible only). No warning
+severity gate, native backtrace/allocator leak claims, sandbox or
+guarantee of cleanup beyond group. Preflight failures may have no
+diagnostics. Windows import compatibility retained (resource imported
+only inside Linux worker); process tests Linux-only.
+
+RED missing diagnostics module. GREEN actual process success/nonzero/
+SIGTERM/timeout/log overflow tests and journal failure preservation.
+Real OBS32.2.0 fixtures: registration and video assertion rejected
+with exact failure phase; compiled abort fixture exits wrapper 134
+with faulthandler Abort, last phase module-init; compiled sleeping
+module terminated at explicit deadline, same phase; neither produces
+runtime.json. Real registry/lifecycle/audio/video continue passing.
+71 local regression/contract tests across diagnostics, runtime,
+upgrade, install, workflow, audit, qualification, parity. Prior SDK
+package DB drift remains, explicit runtime bytes only; no new verified
+SDK cache claim. Evidence Windows runtime-diagnostics-proof and
+/tmp/obs-ci-diagnostics-*.log. No normal OBS startup, install, push,
+hosted run or caller migration. Next repeated lifecycle leak probes
+with meaningful allocation/reference measurements, then consolidated
+runtime reports.

@@ -208,6 +208,10 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertNotEqual(denied.returncode, 0)
             self.assertFalse((bad / "runtime.json").exists())
             self.assertIn("Expected new output IDs not observed", (bad / "runtime.log").read_text())
+            diagnostic = json.loads((bad / "runtime-diagnostics.json").read_text())
+            self.assertEqual(diagnostic["outcome"], "worker-rejected")
+            self.assertEqual(diagnostic["worker"]["failure"]["phase"], "registry")
+
 
     @unittest.skipUnless(os.getenv("OBS_CI_REGISTRY_SDK") and sys.platform == "linux",
                          "explicit real Linux OBS SDK required")
@@ -253,6 +257,55 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((bad / "runtime.json").exists())
             self.assertIn("filtered pixel mismatch", (bad / "runtime.log").read_text())
+            diagnostic = json.loads((bad / "runtime-diagnostics.json").read_text())
+            self.assertEqual(diagnostic["outcome"], "worker-rejected")
+            self.assertEqual(diagnostic["worker"]["failure"]["phase"], "video")
+            self.assertIn("filtered pixel mismatch", diagnostic["worker"]["failure"]["message"])
+            successful = json.loads((good / "runtime-diagnostics.json").read_text())
+            self.assertEqual(successful["outcome"], "success")
+            self.assertEqual(successful["worker"]["phase"], "complete")
+
+
+    @unittest.skipUnless(os.getenv("OBS_CI_REGISTRY_SDK") and sys.platform == "linux",
+                         "explicit real Linux OBS SDK required")
+    def test_native_abort_and_hung_initialization(self):
+        sdk = Path(os.environ["OBS_CI_REGISTRY_SDK"]).resolve()
+        engine = ROOT / "target/debug/obs-ci"
+        for mode, body in (("abort", "raise(SIGABRT); return false;"),
+                           ("timeout", "sleep(30); return false;")):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "probe.c"
+                source.write_text("#include <obs-module.h>\n#include <signal.h>\n#include <unistd.h>\n"
+                                  "OBS_DECLARE_MODULE()\nbool obs_module_load(void) {" + body + "}")
+                binary = root / "stage/probe/bin/64bit/probe.so"
+                binary.parent.mkdir(parents=True)
+                subprocess.run(["cc", "-shared", "-fPIC", "-I", str(sdk / "include/obs"),
+                                str(source), "-L", str(sdk / "lib"), "-lobs", "-o", str(binary)], check=True)
+                archive = root / "package/probe-test.tar.gz"
+                subprocess.run([str(engine), "pack", "--stage", str(root / "stage"), "--output", str(archive.parent),
+                                "--archive-name", archive.name], check=True, capture_output=True)
+                receipt = json.loads(subprocess.check_output([str(engine), "inspect-module", str(archive),
+                    "--module", "probe", "--target", "linux-x86_64", "--obs-version", "32.2.0"]))
+                qualification = root / "qualification.json"
+                qualification.write_text(json.dumps({"schema": 1, "scope": "downloaded-package-static-audit",
+                    "module": "probe", "modules": [{"target": "linux-x86_64", "obs_layout": "32.2.0", "receipt": receipt}]}))
+                output = root / "result"
+                result = subprocess.run([sys.executable, str(ROOT / "scripts/runtime_smoke.py"),
+                    "--archive", str(archive), "--qualification", str(qualification), "--engine", str(engine),
+                    "--libobs", str(sdk / "lib/libobs.so"), "--module", "probe", "--obs-version", "32.2.0",
+                    "--source-id", "never", "--timeout-seconds", "3", "--output", str(output)],
+                    capture_output=True, text=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((output / "runtime.json").exists())
+                diagnostic = json.loads((output / "runtime-diagnostics.json").read_text())
+                self.assertEqual(diagnostic["worker"]["phase"], "module-init")
+                if mode == "abort":
+                    self.assertEqual(diagnostic["outcome"], "possible-signal-exit")
+                    self.assertEqual(diagnostic["possible_wrapper_signal"], 6)
+                    self.assertIn("Fatal Python error: Aborted", (output / "runtime.log").read_text())
+                else:
+                    self.assertEqual(diagnostic["outcome"], "timeout")
 
     def test_version_is_exact(self):
         check_version("32.2.0", "32.2.0")

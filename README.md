@@ -920,6 +920,29 @@ No frontend, actual GPU performance, asynchronous frames, HDR,
 temporal effects or physical device behavior is qualified. No
 automatic workflow gate or caller migration.
 
+Every launched runtime worker now produces a separate
+`runtime-diagnostics.json` on process completion or timeout. The
+parent records the last atomic worker phase (library-load, version,
+startup, media initialization, module-open/init, registry, selected
+probe, shutdown, complete), first caught exception if any, exit
+status, elapsed time and archive/library identities. A successful
+runtime receipt also binds the diagnostics SHA-256. Worker rejection,
+incomplete result, parent validation failure, timeout and signal
+exit are distinct from success. Because xvfb-run is a shell wrapper,
+a conventional 128+signal exit is labeled possible-signal-exit,
+not a confirmed signal. Python faulthandler is enabled and core
+file size disabled in the worker. The default worker deadline is
+60 seconds; --timeout-seconds accepts 1–300. Timeout terminates
+the new worker process group, not unrelated OBS processes.
+The retained stdout/stderr prefix is limited to 8 MiB, with total
+observed bytes, truncation flag, retained-log SHA-256 and severity
+counts over retained lines. These are log observations, not an
+automatic policy against warning/error messages. Preflight failures
+before worker launch may lack diagnostics. This is not a sandbox,
+a native stack unwinder, a guarantee of descendant cleanup outside
+the process group, or a leak detector. Review logs before sharing.
+
+
 
 
 

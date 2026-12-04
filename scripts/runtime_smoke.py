@@ -11,12 +11,14 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import faulthandler
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 
+from runtime_diagnostics import Journal, run_worker
 from runtime_lifecycle import load_plan, inspect_lifecycle
 from runtime_audio import load_audio_plan, start_audio, inspect_audio
 from runtime_video import load_video_plan, start_video, inspect_video, graphics_paths
@@ -138,12 +140,14 @@ def registry_snapshot(lib):
     return result
 
 
-def worker(library, version, binary, data, config, expected, output, plan=None, audio_plan=None, video_plan=None):
+def worker(library, version, binary, data, config, expected, output, plan=None, audio_plan=None, video_plan=None, journal=None):
+    journal.enter("library-load")
     lib = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     string = ctypes.c_char_p
     ptr = ctypes.c_void_p
     get_version = bind(lib, "obs_get_version_string", string)
     actual = get_version().decode("utf-8")
+    journal.enter("version")
     check_version(actual, version)
     startup = bind(lib, "obs_startup", ctypes.c_bool, string, string, ptr)
     shutdown = bind(lib, "obs_shutdown", None)
@@ -153,20 +157,27 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
     lifecycle = None
     audio = None
     video = None
+    journal.enter("startup")
     if not startup(b"en-US", os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
         if audio_plan is not None:
+            journal.enter("audio-initialization")
             start_audio(lib, bind)
         if video_plan is not None:
+            journal.enter("video-initialization")
             start_video(lib, bind, library, video_plan)
+        journal.enter("registry-before")
         before = registry_snapshot(lib)
         module = ptr()
+        journal.enter("module-open")
         status = open_module(ctypes.byref(module), os.fsencode(binary), os.fsencode(data))
         if status != 0 or not module:
             raise ValueError(f"obs_open_module failed: {status}")
+        journal.enter("module-init")
         if not init_module(module):
             raise ValueError("obs_init_module failed")
+        journal.enter("registry")
         after = registry_snapshot(lib)
         added = registry_delta(before, after, expected)
         flags = bind(lib, "obs_get_source_output_flags", ctypes.c_uint32, string)
@@ -178,12 +189,19 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
                                     "output_flags": flags(name.encode("utf-8")),
                                     "kinds": [kind for kind in ("input", "filter", "transition") if name in added[kind]]})
         if plan is not None:
+            journal.enter("lifecycle")
             lifecycle = inspect_lifecycle(lib, bind, added, plan, callbacks)
         if audio_plan is not None:
+            journal.enter("audio")
             audio = inspect_audio(lib, bind, added, audio_plan)
         if video_plan is not None:
+            journal.enter("video")
             video = inspect_video(lib, bind, added, video_plan)
+    except Exception as exc:
+        journal.fail(exc)
+        raise
     finally:
+        journal.enter("shutdown")
         shutdown()
     result = {"libobs_version": actual, "registered_source_ids": added["source"],
                                   "registry": {"schema": 1, "expected_new_ids": expected,
@@ -199,6 +217,7 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
     if video is not None:
         result["video"] = video
     output.write_text(json.dumps(result, indent=2))
+    journal.enter("complete")
 
 
 def main():
@@ -218,6 +237,7 @@ def main():
     probe.add_argument("--video-plan", type=Path, help="Explicit offscreen video filter plan")
     probe.add_argument("--audio-plan", type=Path, help="Explicit deterministic source audio filter plan")
     probe.add_argument("--lifecycle-plan", type=Path, help="Explicit private non-video source lifecycle plan")
+    parser.add_argument("--timeout-seconds", type=int, default=60, choices=range(1,301), metavar="1..300")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if sys.platform != "linux" or os.uname().machine != "x86_64":
@@ -249,11 +269,11 @@ def main():
         stage = work / "stage"
         stage.mkdir()
         binary, data = extract_verified(archive, receipt, stage, args.module, args.obs_version)
-        for name in ("home", "config", "cache", "data", "runtime"):
+        for name in ("home", "config", "cache", "data", "runtime", "tmp"):
             (work / name).mkdir(mode=0o700)
         env = {**os.environ, "HOME": str(work / "home"), "XDG_CONFIG_HOME": str(work / "config"),
                "XDG_CACHE_HOME": str(work / "cache"), "XDG_DATA_HOME": str(work / "data"),
-               "XDG_RUNTIME_DIR": str(work / "runtime"), "LIBGL_ALWAYS_SOFTWARE": "1"}
+               "XDG_RUNTIME_DIR": str(work / "runtime"), "TMPDIR": str(work / "tmp"), "LIBGL_ALWAYS_SOFTWARE": "1"}
         # Prevent inherited injection or library overrides, use the explicit library's directory.
         for name in ("LD_PRELOAD", "LD_AUDIT", "OBS_PLUGINS_PATH", "OBS_PLUGINS_DATA_PATH", "QT_PLUGIN_PATH",
                      "DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "SESSION_MANAGER"):
@@ -278,40 +298,57 @@ def main():
             video_path = work / "video-plan.json"
             video_path.write_text(json.dumps(video_plan, sort_keys=True))
             command.extend(["", "", str(video_path)])
-        with (root / "runtime.log").open("wb") as log:
-            subprocess.run(command, env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT,
-                           timeout=60, check=True)
-        result = json.loads(result_path.read_text())
-        if plan is not None:
-            lifecycle = result.get("lifecycle", {})
-            if lifecycle.get("scope") != "private-source-non-video-lifecycle" or len(lifecycle.get("cases", [])) != len(plan["cases"]):
-                raise ValueError("Missing or incomplete lifecycle evidence")
-            lifecycle["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+        diagnostics = run_worker(command, env, work, root / "runtime.log",
+                                 result_path.with_name("worker-status.json"), timeout=args.timeout_seconds)
+        diagnostics.update(module=args.module, obs_version=args.obs_version, archive_sha256=receipt["sha256"],
+                           libobs_sha256=lib_hash, mode="video" if video_plan else "audio" if audio_plan else "lifecycle" if plan else "registry")
+        if diagnostics["outcome"] == "success" and (
+                not diagnostics["worker"] or diagnostics["worker"].get("phase") != "complete" or
+                diagnostics["worker"].get("failure") or not result_path.is_file()):
+            diagnostics["outcome"] = "incomplete-worker"
+        (root / "runtime-diagnostics.json").write_text(json.dumps(diagnostics, indent=2) + "\n")
+        if diagnostics["outcome"] != "success":
+            raise ValueError(f"Worker {diagnostics['outcome']}; see runtime-diagnostics.json and runtime.log")
+        try:
+            result = json.loads(result_path.read_text())
+            if plan is not None:
+                lifecycle = result.get("lifecycle", {})
+                if lifecycle.get("scope") != "private-source-non-video-lifecycle" or len(lifecycle.get("cases", [])) != len(plan["cases"]):
+                    raise ValueError("Missing or incomplete lifecycle evidence")
+                lifecycle["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
 
-        if audio_plan is not None:
-            audio = result.get("audio", {})
-            if audio.get("plan_sha256") != hashlib.sha256(json.dumps(audio_plan, sort_keys=True).encode()).hexdigest() or set(audio.get("stages", {})) != {"baseline", "filtered", "detached"}:
-                raise ValueError("Missing or incomplete audio evidence")
-        if video_plan is not None:
-            video = result.get("video", {})
-            if video.get("plan_sha256") != hashlib.sha256(json.dumps(video_plan, sort_keys=True).encode()).hexdigest() or set(video.get("stages", {})) != {"baseline", "filtered", "detached"} or digest(graphics) != graphics_hash:
-                raise ValueError("Missing, incomplete or changed video evidence")
-            video["graphics_module_sha256"] = graphics_hash
-        if digest(library) != lib_hash or digest(engine) != engine_hash:
-            raise ValueError("Runtime library or audit engine changed during qualification")
-        result.update(schema=1, scope="isolated-libobs-module-initialization",
-                      archive_sha256=receipt["sha256"], module=args.module,
-                      declared_caller_repository=report.get("declared_caller_repository"),
-                      declared_run_id=report.get("declared_run_id"),
-                      declared_run_attempt=report.get("declared_run_attempt"),
-                      declared_caller_revision=report.get("declared_caller_revision"),
-                      declared_engine_revision=report.get("declared_engine_revision"),
-                      local_audit_engine_sha256=engine_hash,
-                      target="linux-x86_64", expected_source_ids=expected.get("source", []),
-                      libobs_path=str(library), libobs_sha256=lib_hash,
-                      dependency_directories=[str(p) for p in dependencies],
-                      frontend_verified=False, rendering_verified=False, abi_certified=False)
-        (root / "runtime.json").write_text(json.dumps(result, indent=2) + "\n")
+            if audio_plan is not None:
+                audio = result.get("audio", {})
+                if audio.get("plan_sha256") != hashlib.sha256(json.dumps(audio_plan, sort_keys=True).encode()).hexdigest() or set(audio.get("stages", {})) != {"baseline", "filtered", "detached"}:
+                    raise ValueError("Missing or incomplete audio evidence")
+            if video_plan is not None:
+                video = result.get("video", {})
+                if video.get("plan_sha256") != hashlib.sha256(json.dumps(video_plan, sort_keys=True).encode()).hexdigest() or set(video.get("stages", {})) != {"baseline", "filtered", "detached"} or digest(graphics) != graphics_hash:
+                    raise ValueError("Missing, incomplete or changed video evidence")
+                video["graphics_module_sha256"] = graphics_hash
+            if digest(library) != lib_hash or digest(engine) != engine_hash:
+                raise ValueError("Runtime library or audit engine changed during qualification")
+            result.update(schema=1, scope="isolated-libobs-module-initialization",
+                          archive_sha256=receipt["sha256"], module=args.module,
+                          declared_caller_repository=report.get("declared_caller_repository"),
+                          declared_run_id=report.get("declared_run_id"),
+                          declared_run_attempt=report.get("declared_run_attempt"),
+                          declared_caller_revision=report.get("declared_caller_revision"),
+                          declared_engine_revision=report.get("declared_engine_revision"),
+                          local_audit_engine_sha256=engine_hash,
+                          target="linux-x86_64", expected_source_ids=expected.get("source", []),
+                          libobs_path=str(library), libobs_sha256=lib_hash,
+                          dependency_directories=[str(p) for p in dependencies],
+                          frontend_verified=False, rendering_verified=False, abi_certified=False)
+            result["diagnostics_sha256"] = digest(root / "runtime-diagnostics.json")
+            pending = root / "runtime.pending"
+            pending.write_text(json.dumps(result, indent=2) + "\n")
+            pending.replace(root / "runtime.json")
+        except Exception as exc:
+            diagnostics["outcome"] = "parent-rejected"
+            diagnostics["parent_failure"] = {"type": type(exc).__name__, "message": str(exc)[:4096]}
+            (root / "runtime-diagnostics.json").write_text(json.dumps(diagnostics, indent=2) + "\n")
+            raise
         print(json.dumps(result, indent=2))
 
 
@@ -319,10 +356,18 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) in (9, 10, 11, 12) and sys.argv[1] == "--worker":
             _, _, library, version, binary, data, config, ids, output, *plan = sys.argv
-            worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output),
-                   load_plan(Path(plan[0])) if plan and plan[0] else None,
-                   load_audio_plan(Path(plan[1])) if len(plan) >= 2 and plan[1] else None,
-                   load_video_plan(Path(plan[2])) if len(plan) == 3 else None)
+            import resource
+            resource.setrlimit(resource.RLIMIT_CORE, (0,0))
+            faulthandler.enable()
+            journal = Journal(Path(output).with_name("worker-status.json"))
+            try:
+                worker(Path(library), version, Path(binary), Path(data), Path(config), json.loads(ids), Path(output),
+                       load_plan(Path(plan[0])) if plan and plan[0] else None,
+                       load_audio_plan(Path(plan[1])) if len(plan) >= 2 and plan[1] else None,
+                       load_video_plan(Path(plan[2])) if len(plan) == 3 else None, journal)
+            except Exception as exc:
+                journal.fail(exc)
+                raise
         else:
             main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
