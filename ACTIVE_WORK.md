@@ -1106,3 +1106,33 @@ compiler subprocesses, linker and runtime dependencies need separate
 evidence. Next capture on a fresh pinned SDK when space permits and
 develop package attribution plus closure tests before proposing a new
 opt-in fingerprint. No cache-hit savings claimed.
+
+
+## 2026-12-03 — Fresh pinned SDK dependency evidence using alternate storage
+
+User identified Windows drive free space. Mounted NTFS at
+/media/myrqyry/Windows has 616 GiB free, but an isolated probe showed
+chmod 0600/0755 both reported 0777; relative symlinks and case-sensitive
+names worked. Do not use that mount directly for a Linux SDK receipt
+whose verification includes POSIX modes. Used private temporary Linux
+tmpfs workspace /dev/shm/obs-ci-sdk-evidence.VxAjHK instead, 31 GiB
+available before build; Windows loam-experiments/obs-ci-sdk-evidence.j1iKiI
+retains data-only source archive, receipt, dependency JSON, build log
+and tar of installed SDK/receipt (mode/link metadata preserved inside
+archive). Archive comparison and all SHA256SUMS checks passed.
+
+Actual checksum-pinned OBS 32.2.0 legacy-core sdk-prepare and separate
+sdk-verify-installed succeeded, receipts byte-identical. 119 VALID and
+0 STALE Ninja records, 784 external files all hashed, 235 local paths,
+711 Ninja paths and 73 CMake-cache paths. Inventory digest
+525d4700f17cba1b6928082895e4f914863bf653e04cae75c892bc54b21591c6.
+RAM workspace approximately 83 MiB; no root storage cleanup, system
+mount alteration, dependency install, or guard relaxation. Temporary
+workspace is volatile and an SDK restored elsewhere cannot satisfy its
+original absolute-prefix receipt. Retained data is diagnostic, not a
+portable verified cache. NTFS mount lacks private file-mode enforcement;
+use these reports only as local evidence and reverify source/SDK before
+reuse. No claim that discovery, absent candidates, linker, compiler
+subprocesses or runtime dependencies are exhaustively captured.
+Next package attribution and closure tests; keep conservative cache
+identity unchanged. No push or hosted qualification.
