@@ -2034,3 +2034,47 @@ Shared engine local 30 commits before this checkpoint; hosted caller
 still pinned197937941f13cd2adabd302a19691b44b62b2032. Next
 prepare a narrow opt-in hosted pilot plan and review publication
 boundary with user before triggering; avoid broad caller migration.
+
+## 2026-12-03 — Hosted pilot preflight and caller notice regression
+
+Read actual run46664104351 (HEAD758661f; old pin1979379).
+All eight jobs executed steps; Linux32/33 failed immediately
+after install of new MingCute notices (Linux32 explicitly 12/12
+CTest pass), Windows32/33 explicitly rejected two unexpected
+notice files, all four macOS legs green but CMake resource list
+omitted notices. Actions enabled, both repositories public;
+current spending/runner eligibility not established by historical
+success. No budget-blocked conclusion or new hosted run.
+Caller commit b14e2a2a96680359b915fb78d843bcf588b520b1 fixes exact
+notice validation across all three OSes, adds Mac bundle resources.
+RED 8 layout subcases, GREEN 9 native verifier tests; synthetic
+Windows/Mac layouts, mocked Mac architecture commands only.
+Actual complete caller Linux verifier against explicit retained
+OBS32 SDK bytes (prior SDK cache receipt still invalid) and pinned
+websocket header: all12 CTests, payload, dependency checks,
+checksum/extraction pass. Actual current shared workflow embedded
+planner selects exactly one Ubuntu24.04/OBS32.2.0 leg, checkout
+preflight passes, exact handoff step renamed/audited real package,
+Rust module inspection accepted. 35 workflow tests, zero audit
+findings. Evidence Windows streaming-hosted-preflight-proof.
+
+Prepared fixtures/streaming-hosted-pilot.yml (inert draft, not
+installed workflow). The old production pin does not support
+profiles; use full immutable local shared commit
+82f5fd2fd93769d415d9450017ffea1ada2a7486. When authorized,
+check remote branch existence and eligibility first, publish
+shared commit to isolated ci/qualification-pilot ref (main stays
+unchanged, no PR). Create disposable caller branch from b14e2a2,
+copy draft as .github/workflows/qualification-pilot.yml and commit,
+push only that ref; existing caller CI push branch allowlist
+does not include it, so only new pilot workflow runs. No PR or
+default branch push. One plan job and one native Linux build,
+no engine transport/cache/new pinned caller adapter, source
+package, release or publication of binaries outside temporary
+test artifact. Stop on failed run, inspect actual logs, download
+exact artifact and independently audit/load/test before expanding
+to OBS33 or Windows/Mac. Subsequent explicit pinned caller
+adapter pilot needed for new engine/cache/collector gates. No
+claim all 31 prior engine changes qualified. No push or branch
+created in either repository, existing untracked caller pycache
+untouched. Await explicit publication authorization.

@@ -1,0 +1,22 @@
+# Reviewed local draft. Copy to the caller's .github/workflows/ only on
+# a disposable branch after publication is authorized. Do not open a PR.
+name: Isolated OBS32 qualification pilot
+on:
+  push:
+    branches: [ci/qualification-pilot]
+permissions:
+  contents: read
+concurrency:
+  group: streaming-qualification-pilot
+  cancel-in-progress: true
+jobs:
+  qualify:
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@82f5fd2fd93769d415d9450017ffea1ada2a7486
+    with:
+      module: obs-streaming-media
+      package-name: streaming-media-source
+      minimum-tests: 10
+      profile: linux-obs32
+      driver: native
+      upload-artifacts: true
+      retry-safe-artifacts: true
