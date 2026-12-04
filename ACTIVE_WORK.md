@@ -1854,3 +1854,40 @@ and Windows runtime-resources-proof. No installed plugin edits,
 hosted run, caller migration or push. Next dependency-aware functional
 caller pilot: exact FFmpeg source/runtime availability and isolated
 source creation with no network before considering playback.
+
+## 2026-12-03 — Real dependency-aware Streaming Media idle lifecycle pilot
+
+Retained OBS32.2.0 Linux Streaming Media Source artifact from prior
+hosted run45566510651 (caller875f6b1bf64b6eee0921ce9503f92041c25c37e8),
+exact package payload reverified in disposable rollback root. Actual
+system package obs-studio 32.2.0-0obsproject1~noble supplies matching
+libobs, libobs-opengl and obs-ffmpeg; explicit /usr/lib/x86_64-linux-gnu
+paths, not older /usr/local copy. dpkg -V showed no differences.
+Probe compiled against retained OBS32 headers, linked explicitly
+against system libobs, runtime checks exact version. This is not a
+claim of renewed SDK cache verification. Captured library/module
+hashes, package version, source and probe hashes in evidence.
+
+New specialist fixtures/streaming-idle-probe.c, isolated Xvfb/private
+HOME/config/cache/data/tmp, software GL64x64 and audio48k stereo.
+No frontend startup, no submitted URL; remote requests/recovery/hw
+decode off. Negative control without dependency rejected required
+ffmpeg_source before caller creation. Real dependency initialized;
+both streaming_media_audio and streaming_media_youtube created,
+actual caller status procedure returns empty title/error, stopped
+state, enumerates exactly one ffmpeg_source child with disabled
+mixers, actual child get_duration procedure reports zero, both
+weak references expire after source release/queue wait. Clean libobs
+shutdown. Initial full strace network syscall run timed out (124)
+after Streaming Audio creation; exact cause unknown. Phase-marked
+untraced run, five repeat runs and connect-only traced run succeeded.
+Connect-only trace observed two AF_UNIX X11 connects, not proof of
+network isolation; module initialization did probe VAAPI render
+devices and logged unsupported AV1 hardware encoder. No playback,
+decoder sample/frame validation, hardware performance or stress
+qualification, no generic collector mode or hosted gate. No changes
+to actual OBS profile, caller repo, or installed plugins. Evidence
+Windows streaming-idle-proof, including unsuccessful trace.
+Next: reproduce broad trace timeout with precise phase markers and
+separate real local-file decoder playback fixture; do not conflate
+idle source lifecycle with streaming or resolver correctness.

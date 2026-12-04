@@ -1405,3 +1405,29 @@ are intentionally unsupported in this opt-in mode. The receipt hashes
 rather than exports source contents, raw CMake cache or CTest logs.
 Hosted upload/attestation integration is not enabled; normal package
 and collector contracts are unchanged.
+
+### Specialist Streaming Media Source idle probe
+
+`fixtures/streaming-idle-probe.c` is a caller-specific manual pilot
+for the retained OBS 32.2.0 Streaming Media Source package, not a
+generic runtime certification. Compile against matching OBS headers
+and explicitly link the package-managed libobs. Supply the seven
+positional arguments: disposable module-config directory, libobs
+data directory, absolute OpenGL library, absolute obs-ffmpeg module
+(or "-" for the missing-dependency control), its data directory,
+audited caller module binary and its data directory. Use a fresh
+temporary HOME, XDG directories and TMPDIR, explicit LD_LIBRARY_PATH,
+unset inherited preload/plugin overrides and use bounded isolated
+Xvfb execution with LIBGL_ALWAYS_SOFTWARE=1. For example:
+
+    cc -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$SDK/include/obs" fixtures/streaming-idle-probe.c "$LIBOBS" -o "$WORK/probe"
+    timeout -k 2 15 xvfb-run -a "$WORK/probe" "$CONFIG" "$OBS_DATA" "$OPENGL" "$FFMPEG" "$FFMPEG_DATA" "$CALLER" "$CALLER_DATA"
+
+The legacy obs_add_data_path API is deprecated but available on the
+tested version. Verify archive payload hashes and explicit dependency
+identity before execution. Require both PROBE_PASS lines and
+PROBE_SHUTDOWN_COMPLETE with exit zero; the missing-dependency control
+must fail before caller creation. No URL is submitted. This is not a
+sandbox or playback test; FFmpeg initialization can probe hardware.
+The earlier full network-syscall trace timed out; narrower tracing
+and untraced repetitions passed. No claim of stress qualification.
