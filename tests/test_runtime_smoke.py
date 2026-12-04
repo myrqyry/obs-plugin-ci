@@ -189,6 +189,22 @@ class RuntimeBoundary(unittest.TestCase):
             self.assertEqual(allocation["completed_objects"], 20)
             self.assertEqual(allocation["peak_growth"], 0)
             self.assertEqual(allocation["final_growth"], 0)
+            from runtime_collect import collect
+            identity = dict(module="registry", obs_version="32.2.0", target="linux-x86_64",
+                archive_sha256=receipt["sha256"], libobs_sha256=hashlib.sha256((sdk/"lib/libobs.so").read_bytes()).hexdigest(),
+                local_audit_engine_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
+                expected_new_ids={"input":["registry_input"]}, dependency_directories=[])
+            cases = [
+                {"name":"lifecycle",**identity,"mode":"lifecycle","plan_sha256":expected_hash, "expected_new_ids":{"input":["registry_input"],"filter":["registry_filter"]}},
+                {"name":"repeat",**identity,"mode":"repetition",
+                 "plan_sha256":hashlib.sha256(json.dumps(repeated,sort_keys=True).encode()).hexdigest()},
+            ]
+            consolidated = collect({"schema":1,"cases":cases},root)
+            self.assertTrue(consolidated["all_required_passed"],consolidated)
+            self.assertFalse(consolidated["runtime_qualified"])
+            wrong = {**cases[1],"mode":"lifecycle"}
+            self.assertEqual(collect({"schema":1,"cases":[wrong]},root)["cases"][0]["status"],"invalid")
+
             # Build the identical fixture with deliberate one-allocation leakage per object.
             leak_stage = root / "leak-stage/registry/bin/64bit/registry.so"
             leak_stage.parent.mkdir(parents=True)

@@ -1717,3 +1717,38 @@ runtime-repeat-proof and /tmp/obs-ci-repeat-*.log.
 No normal OBS startup, install, push, hosted execution or migration.
 Next consolidate explicit successful and rejected runtime evidence,
 bind identities and diagnostics without overclaiming platform support.
+
+
+## 2026-12-03 — Explicit consolidated runtime evidence
+
+Added runtime_collect.py schema-1 explicit case manifest (1–128
+unique names/direct child directories), exact module/version/target/
+archive/libobs/audit engine hashes/mode/plan digest/typed registry
+requirements/dependency directory identity. Current worker diagnostics
+record these identities on success and failure, with repetition
+distinguished from ordinary lifecycle. Collector verifies retained log
+digest/size, receipt diagnostic binding, successful completion,
+registry expectations and selected probe section/scope/plan digest.
+Passed/rejected/missing/invalid separately; all_required_passed only
+if every required case passed. Report writes on incomplete coverage
+(exit2), invalid manifest/output exit1, all selected pass exit0.
+No existing output overwrite, legacy evidence without identity fields
+must rerun, no implied interchangeable binary, platform certification,
+independent media recomputation or signature/hosted provenance.
+No default workflow gate; tests added to shared CI contract suite.
+
+RED missing collector, GREEN synthetic evidence mismatch/tamper/
+missing/rejected/duplicate controls and actual isolated lifecycle/
+repetition receipt collection. Actual freshly rerun OBS32.2.0 fixture
+probes: five selected passes (registry, lifecycle, repetition,
+audio, video), four correctly rejected controls (allocation leak,
+wrong pixels, abort, timeout) and one missing case. Passing manifest
+exit0; mixed manifest exit2 with 5 pass/4 reject/1 missing/0 invalid.
+72 local regression/contract tests passed; static policy clean.
+Explicit libobs bytes only; prior SDK environment receipt remains
+invalid due to package DB drift. Evidence in Windows
+runtime-collection-proof; no normal OBS startup, install, push,
+hosted execution or caller migration. Next review the completed
+runtime qualification sequence against original assessment, tighten
+remaining evidence/provenance gaps and choose a real caller pilot
+before broader migration.

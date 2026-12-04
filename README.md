@@ -978,6 +978,42 @@ before worker launch may lack diagnostics. This is not a sandbox,
 a native stack unwinder, a guarantee of descendant cleanup outside
 the process group, or a leak detector. Review logs before sharing.
 
+Consolidate explicitly selected runtime runs without executing plugin
+code using:
+
+    python3 scripts/runtime_collect.py --manifest expected.json --evidence /path/to/evidence --output consolidated.json
+
+The schema-1 manifest contains a cases array (1–128), each with a
+unique name matching a direct child evidence directory. Each case
+explicitly declares module, obs_version, target (linux-x86_64),
+archive_sha256, libobs_sha256, local_audit_engine_sha256, mode
+(registry/lifecycle/repetition/audio/video), plan_sha256 (null for
+registry; SHA-256 of canonical sorted-key JSON for other modes),
+expected_new_ids (typed, sorted unique lists), and
+dependency_directories (ordered absolute paths). Expected identities
+should come from the intended package and test configuration, not
+from the results being evaluated. The current runtime smoke tool
+records these fields even on launched-worker failures. Older reports
+without the identity fields must be rerun; no inferred compatibility
+or silent fallback to older evidence.
+
+Each case is passed, rejected, missing, or invalid. The collector
+checks the exact declared identities, retained log digest/size,
+successful receipt binding to diagnostics, normal completion,
+registry requirements and selected probe section/scope/plan digest.
+It checks evidence consistency, not independent media recomputation,
+signature verification, environment equivalence or tamper-proof
+provenance. Explicit cases may cover different modules and packages;
+they are never treated as evidence for one interchangeable binary.
+The report includes all case observations, digests, counts and the
+manifest digest. Exit 0 means all explicitly required cases passed;
+exit 2 means at least one rejected/missing/invalid case (report still
+written); exit 1 indicates a manifest or output error. Existing
+output files are not overwritten. runtime_qualified remains false:
+this is not blanket platform, hosted, installed frontend or device
+qualification. No implicit workflow gate.
+
+
 
 
 

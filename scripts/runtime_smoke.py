@@ -304,8 +304,14 @@ def main():
             command.extend(["", "", str(video_path)])
         diagnostics = run_worker(command, env, work, root / "runtime.log",
                                  result_path.with_name("worker-status.json"), timeout=args.timeout_seconds)
-        diagnostics.update(module=args.module, obs_version=args.obs_version, archive_sha256=receipt["sha256"],
-                           libobs_sha256=lib_hash, mode="video" if video_plan else "audio" if audio_plan else "lifecycle" if plan else "registry")
+        selected_plan = video_plan or audio_plan or plan
+        mode = ("video" if video_plan else "audio" if audio_plan else
+                "repetition" if plan and "repeat" in plan else "lifecycle" if plan else "registry")
+        diagnostics.update(module=args.module, obs_version=args.obs_version, target="linux-x86_64",
+                           archive_sha256=receipt["sha256"], libobs_sha256=lib_hash,
+                           local_audit_engine_sha256=engine_hash, mode=mode,
+                           plan_sha256=hashlib.sha256(json.dumps(selected_plan, sort_keys=True).encode()).hexdigest() if selected_plan else None,
+                           expected_new_ids=expected, dependency_directories=[str(p) for p in dependencies])
         if diagnostics["outcome"] == "success" and (
                 not diagnostics["worker"] or diagnostics["worker"].get("phase") != "complete" or
                 diagnostics["worker"].get("failure") or not result_path.is_file()):
