@@ -112,7 +112,7 @@ artifact names and upload contract stay unchanged:
   reusable-call boundaries and immutable action/workflow references; permissions
   requiring review are reported rather than stripped. This is a narrow static
   policy, not actionlint's full schema, security certification or OpenRewrite.
-  It uses pinned PyYAML in an isolated runner environment. It never rewrites YAML.
+  It uses hash-locked PyYAML wheels in an isolated runner environment. It never rewrites YAML.
 - `verify-source-payload: true` with `source-package: true` and a full
   `engine-revision` pin: cross-check the source payload manifest against the
   verified Linux OBS 32.2.0 binary package before either upload. Caller-owned
@@ -253,6 +253,21 @@ Do not migrate other repositories until their actual build targets,
 resource files, dependency licenses, regression gates and package layouts
 have been assessed. Preserve plugin-specific codec, GPU, inference and
 signing qualification separately. A green build is not runtime proof.
+
+The shared workflows install Python tools with `--require-hashes` and
+`--only-binary=:all:`. The reviewed locks live in
+`requirements/yaml.txt` (PyYAML 6.0.1) and `requirements/format.txt`
+(clang-format 19.1.1, gersemi 0.21.0, appdirs 1.4.4, lark 1.3.1,
+and PyYAML 6.0.1). The reusable workflows embed the matching lock
+because they check out caller code and may use older engine pins.
+Contract tests reject divergence between the inline and checked-in
+locks. To update dependencies, review the exact wheel hashes from
+PyPI, update both copies together, and qualify all intended runner
+targets. Source distributions and unlisted wheels are deliberately
+rejected. The current lock covers CPython 3.11 on Linux x86-64,
+Windows x86-64, macOS Intel and Apple Silicon, plus CPython 3.12
+on Linux x86-64 for formatting. It does not establish support
+for every Python version or CPU architecture.
 
 Run local contract tests with Python 3.11+, Bash and PyYAML:
 

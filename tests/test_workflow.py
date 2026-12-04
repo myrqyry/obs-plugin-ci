@@ -433,6 +433,11 @@ class Contract(unittest.TestCase):
         self.assertEqual(audit["if"], "inputs.workflow-audit")
         self.assertIn("audit_workflows.py", audit["run"])
         self.assertIn("rev-parse HEAD", audit["run"])
+        self.assertIn("--require-hashes", audit["run"])
+        self.assertIn("--only-binary=:all:", audit["run"])
+        lock = audit["run"].split("<<'LOCK'\n", 1)[1].rsplit("\nLOCK", 1)[0]
+        self.assertEqual(lock.strip(), (ROOT / "requirements/yaml.txt").read_text().strip())
+
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Verify source package"), names.index("Cross-verify source payload"))
         self.assertLess(names.index("Cross-verify source payload"), names.index("Upload verified test package"))

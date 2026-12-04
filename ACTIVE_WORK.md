@@ -1024,3 +1024,30 @@ allocation limits, including gzip header parsing, still open. Next
 high-ROI slice #39 hash-pinned Python tooling (verify transitive and
 platform wheel coverage), followed by #13/#83 scoped SDK fingerprints.
 No publication, hosted qualification or caller pin changes.
+
+
+## 2026-12-03 — Hash-locked workflow Python tooling (#39)
+
+Preserve existing formatter and PyYAML versions. Pin gersemi's
+appdirs 1.4.4 and lark 1.3.1 transitive dependencies explicitly.
+Reviewed SHA-256 wheel digests from official PyPI release JSON;
+requirements/{yaml,format}.txt and matching inline reusable locks
+enforce wheel-only hash validation. No new caller inputs, checkout,
+engine dependency or changed minimum tests. Inline copies keep older
+engine pins working and contract tests catch drift. Own CI uses
+checked-in locks directly.
+
+RED old format workflow fails hash enforcement assertion. GREEN actual
+reusable formatter install block in fresh Linux CPython 3.12 venv
+from verified wheels, pip check, real formatting tests 3/3,
+workflow contracts 30/30, workflow audit 5/5 and static policy clean.
+Official hash-checked wheel downloads succeeded for CPython 3.11
+Linux x86_64, Windows amd64, macOS x86_64/arm64; formatter closure
+downloaded for Linux CPython 3.11 and installed/tested for 3.12.
+Wrong-hash negative control refused. Initial local secondary-index
+DNS retries avoided with isolated official PyPI configuration;
+initial YAML plain-scalar colon parse error fixed with block scalar.
+Evidence /tmp/obs-ci-lock-official.uE7SEL. Native Windows/macOS execution,
+CPython 3.11 formatter execution and hosted CI not qualified here.
+Next #13/#83 SDK fingerprint diagnostics; no caller pin migration,
+publication or automatic release.

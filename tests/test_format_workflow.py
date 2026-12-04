@@ -40,6 +40,22 @@ class FormatContract(unittest.TestCase):
         install = next(s["run"] for s in self.steps if s.get("name") == "Install pinned formatters")
         self.assertIn("clang-format==19.1.1", install)
         self.assertIn("gersemi==0.21.0", install)
+        self.assertIn("--require-hashes", install)
+        self.assertIn("--only-binary=:all:", install)
+        self.assertIn("appdirs==1.4.4", install)
+        self.assertIn("lark==1.3.1", install)
+        self.assertIn("PyYAML==6.0.1", install)
+        lock = install.split("<<'LOCK'\n", 1)[1].rsplit("\nLOCK", 1)[0]
+        self.assertEqual(lock.strip(), (ROOT / "requirements/format.txt").read_text().strip())
+        self.assertIn((ROOT / "requirements/yaml.txt").read_text().strip(), lock)
+        ci = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+        for name, filename in [("Install test dependency", "yaml.txt"), ("Exercise pinned format workflow", "format.txt")]:
+            run = next(s["run"] for s in ci["jobs"]["contract"]["steps"] if s.get("name") == name)
+            self.assertIn("--require-hashes", run)
+            self.assertIn("--only-binary=:all:", run)
+            self.assertIn(f"-r requirements/{filename}", run)
+
+
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
         self.assertEqual(self.steps[0]["with"]["persist-credentials"], "false")
 
