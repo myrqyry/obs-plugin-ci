@@ -1994,3 +1994,43 @@ of precise A/V sync or recovery under faults. Next prioritize
 qualification of a fresh current caller build and shared-engine
 hosted integration after explicit publication authorization, rather
 than indefinitely extending tests against an old retained package.
+
+## 2026-12-03 — Fresh current Streaming Media caller qualification
+
+Caller clean tracked HEAD758661f (Add native async image input and
+worker-decoded media thumbnails); existing untracked
+.github/scripts/__pycache__/ excluded using git archive HEAD. Exact
+revision in evidence. Fresh tmpfs Ninja RelWithDebInfo build,
+matching system OBS32.2.0 libobs/frontend CMake configs and
+/usr/include/obs websocket header, /usr/local prefix excluded,
+legacy layout, no bundled runtime. Build 47 steps. First orchestration
+command finished build but used isolated HOME for subsequent cd;
+corrected absolute repo working directory, ran tests on same fresh
+build. All 12 actual CTests pass, including async image native
+red/blue pixels, failed decode retention, refresh, unload/show,
+animated GIF progression and worker thumbnails; CTest evidence
+run/verify floor10, no skips. Package via current local engine,
+static module/ELF inspection and payload manifest, 5 files
+(binary plus 4 license docs), isolated install byte-identical to
+staged package. Local one-row receipt uses existing static-audit
+schema for harness compatibility; no downloaded or hosted run
+provenance asserted. Exact three input IDs newly registered, all four
+bundled licenses resolved, absence checks passed, consolidated
+registry/resources two cases pass. Native image functional test
+uses compiled test target, not packaged image source rendering.
+Real packaged caller idle probe with system FFmpeg child passed
+both input types and weak expiry/shutdown. Original cached 4s
+positive (119 luma frames,188/188 accepted audio blocks) and wrong
+host/size rejection controls passed. Three 8s control runs passed:
+pause delta0 and no new audio, resume, seek933->5400ms with
+reversed pixels, restart200/233ms with original pixels, stop.
+All expected extractor call counts, no leftover temp MP4 dirs.
+No real provider/network playback; fake extractor only private PATH.
+Exact local package and runtime hashes, CTest evidence and logs
+preserved Windows streaming-current-caller-proof. No caller
+production changes, real install, push, hosted job, SDK cache
+reverification or Windows/macOS/OBS33 runtime claims.
+Shared engine local 30 commits before this checkpoint; hosted caller
+still pinned197937941f13cd2adabd302a19691b44b62b2032. Next
+prepare a narrow opt-in hosted pilot plan and review publication
+boundary with user before triggering; avoid broad caller migration.
