@@ -202,6 +202,31 @@ class Contract(unittest.TestCase):
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Restore verified shared engine"), names.index("Build and verify caller package"))
 
+    def test_native_ctest_is_explicit_and_gated_before_package_upload(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["native-minimum-tests"]["default"], "0")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("full", "caller", NATIVE_MINIMUM_TESTS="2"))
+        self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION=pin, NATIVE_MINIMUM_TESTS="2"))
+        self.assertIsNone(self.plan("full", "caller", ENGINE_REVISION=pin, NATIVE_MINIMUM_TESTS="-1"))
+        self.assertIsNotNone(self.plan("full", "caller", ENGINE_REVISION=pin, NATIVE_MINIMUM_TESTS="2"))
+        self.assertIsNotNone(self.plan("full", "caller", ENGINE_REVISION=pin, NATIVE_MINIMUM_TESTS="2", TARGETS="windows-x64"))
+        self.assertIsNotNone(self.plan("full", "native"))
+        self.assertEqual(self.job["env"]["OBS_CI_NATIVE_MINIMUM_TESTS"], "${{ inputs.native-minimum-tests }}")
+        steps = {s.get("name"): s for s in self.steps}
+        gate = steps["Verify native CTest evidence"]
+        self.assertIn("runner.os != 'Linux'", gate["if"])
+        self.assertIn("inputs.native-minimum-tests > 0", gate["if"])
+        self.assertIn("native_ctest.py", gate["run"])
+        self.assertIn("--minimum-tests", gate["run"])
+        self.assertLess(list(steps).index("Build and verify caller package"), list(steps).index("Verify native CTest evidence"))
+        self.assertLess(list(steps).index("Verify native CTest evidence"), list(steps).index("Upload verified test package"))
+        upload = steps["Upload native CTest evidence"]
+        self.assertIn("inputs.upload-artifacts", upload["if"])
+        self.assertIn("ctest-evidence", upload["with"]["path"])
+        self.assertTrue(upload["with"]["name"].startswith("obs-ci-ctest-"))
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+
     def test_catalog_projections_and_capability_requirements(self):
         subprocess.run([sys.executable, str(ROOT / "scripts/sync_catalog.py")], check=True)
         # Prove drift detection and regeneration without touching real pins.

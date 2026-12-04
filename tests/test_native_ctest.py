@@ -1,0 +1,94 @@
+"""Exercise the shared native CTest evidence path with genuine CMake builds."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "scripts/native_ctest.py"
+
+
+class NativeCTest(unittest.TestCase):
+    def fixture(self, root, body, multi=False):
+        source = root / "source"
+        source.mkdir()
+        (source / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.21)\nproject(ctest_fixture LANGUAGES NONE)\nenable_testing()\n" + body,
+            encoding="utf-8")
+        build = root / "build"
+        command = ["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=RelWithDebInfo"]
+        if multi:
+            command += ["-G", "Ninja Multi-Config"]
+        subprocess.run(command, check=True, capture_output=True)
+        return build
+
+    def invoke(self, operation, build, report, minimum=2, config="RelWithDebInfo"):
+        return subprocess.run([sys.executable, str(RUNNER), operation,
+                               "--build", str(build), "--output", str(report),
+                               "--config", config, "--minimum-tests", str(minimum)],
+                              capture_output=True, text=True)
+
+    def test_actual_ctest_and_reverification(self):
+        for multi in (False, True):
+            if multi and not shutil.which("ninja"):
+                continue
+            with self.subTest(multi=multi), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                build = self.fixture(root, """
+add_test(NAME one COMMAND ${CMAKE_COMMAND} -E true)
+add_test(NAME selected-config COMMAND ${CMAKE_COMMAND} -E compare_files "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>.txt" "${CMAKE_CURRENT_BINARY_DIR}/expected.txt")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>.txt" CONTENT "$<CONFIG>")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/expected.txt" "RelWithDebInfo")
+""", multi)
+                report = root / "evidence"
+                result = self.invoke("run", build, report)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                record = json.loads((report / "CTEST.json").read_text())
+                self.assertEqual(record["passed"], ["one", "selected-config"])
+                self.assertEqual(record["config"], "RelWithDebInfo")
+                self.assertFalse(record["runtime_qualified"])
+                self.assertEqual(self.invoke("verify", build, report).returncode, 0)
+                self.assertNotEqual(self.invoke("verify", build, report, minimum=3).returncode, 0)
+                self.assertNotEqual(self.invoke("run", build, report).returncode, 0)
+                junit = report / "ctest.xml"
+                junit.write_bytes(junit.read_bytes() + b"\n")
+                self.assertNotEqual(self.invoke("verify", build, report).returncode, 0)
+
+    def test_wrong_single_config_refused_before_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            # Explicit single-config generator available on every CI host.
+            if not shutil.which("ninja"):
+                self.skipTest("Ninja unavailable")
+            source = root / "source"
+            source.mkdir()
+            (source / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.21)\nproject(fixture LANGUAGES NONE)\nenable_testing()\nadd_test(NAME pass COMMAND ${CMAKE_COMMAND} -E true)\n",
+                encoding="utf-8")
+            build = root / "build"
+            subprocess.run(["cmake", "-G", "Ninja", "-S", str(source), "-B", str(build),
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True)
+            result = self.invoke("run", build, root / "evidence", minimum=1)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("configuration", result.stderr)
+            self.assertFalse((root / "evidence").exists())
+
+    def test_refuses_failed_disabled_empty_and_too_few(self):
+        for body in ("", "add_test(NAME only COMMAND ${CMAKE_COMMAND} -E true)",
+                     "add_test(NAME bad COMMAND ${CMAKE_COMMAND} -E false)\nadd_test(NAME good COMMAND ${CMAKE_COMMAND} -E true)",
+                     "add_test(NAME disabled COMMAND ${CMAKE_COMMAND} -E true)\nset_tests_properties(disabled PROPERTIES DISABLED TRUE)\nadd_test(NAME good COMMAND ${CMAKE_COMMAND} -E true)"):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                build = self.fixture(root, body)
+                report = root / "evidence"
+                result = self.invoke("run", build, report)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertFalse((report / "CTEST.json").exists())
+                self.assertNotEqual(self.invoke("verify", build, report).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

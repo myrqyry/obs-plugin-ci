@@ -1480,3 +1480,42 @@ No hosted run, install, push or migration.
 Next #47 native cross-platform CTest parity. Remaining ABI followups:
 bounded delay-load and chained-fixup import decoding, stricter path
 policy and actual platform signature/runtime verification.
+
+
+## 2026-12-03 — Opt-in native CTest parity (#47)
+
+New cross-platform scripts/native_ctest.py run/verify for configured
+build tree, explicit configuration and floor. Fresh report directory,
+CTest JSON inventory, actual unfiltered CTest execution, JUnit names
+exactly match unique registered names and all status=run with no
+failure/error/skipped, hash-bound CTEST.json only after successful run.
+No stale reuse, absent/empty/too few/disabled/failed/mismatched config
+refused. Single configuration must match CMAKE_BUILD_TYPE, multi
+configuration must contain requested configuration. 16 MiB evidence
+read limits, 60s discovery/900s execution deadline, default per-test
+timeout 120s. No package provenance or runtime-qualified claim.
+
+Optional native-minimum-tests=0 default, positive requires pinned
+caller and selected non-Linux leg; native_caller runs RelWithDebInfo
+CTest after build/before install. Workflow re-verifies exact report
+before handoff, separate attempt-specific evidence artifact only if
+upload-artifacts. Old pins/custom caller without evidence fail when
+opted in. Linux test hooks, existing minimum, package inventory and
+static collector unchanged. Caller owns enabling tests and required
+DLL/framework paths/display setup. Raw reports contain potentially
+private paths, args or output; review before upload. No automatic
+caller migrations. Own four-host contract matrix includes new tests.
+
+RED missing runner/workflow input; real single-config Release was
+incorrectly accepted as RelWithDebInfo before cache check, regression
+now passes. Actual fresh CMake C executable linked to verified pinned
+OBS32.2.0 SDK: Ninja single and Ninja Multi-Config each ran two tests
+(libobs version and exact config), both reverified. No OBS frontend
+started. Local tests: 7 native caller, 3 native CTest (multiple real
+fixture variants), 35 workflow, 5 workflow audit, 5 build receipt,
+6 qualification, 9 engine bundle, 5 Rust parity; static policy clean.
+Evidence /tmp/obs-ci-native-ctest-*.log, /dev/shm/obs-ci-native-ctest.wxIvJI
+and Windows native-ctest-proof. Hosted Windows/macOS execution pending;
+no push/install or production caller changes. Next finish CTest
+evidence integration for caller-specific environments and hosted pilot
+when authorized, or advance #53/#57–63 runtime registry/lifecycle.

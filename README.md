@@ -1075,7 +1075,7 @@ pending; current desktop disk availability is below the guard threshold.
 
 ### Verification without distribution
 
-Set `upload-artifacts: false` to keep all build, test, archive and checksum gates while disabling both upload steps. This is useful for license-sensitive or source-only qualification. Existing pins and default upload behavior are unchanged.
+Set `upload-artifacts: false` to keep all build, test, archive and checksum gates while disabling package and optional CTest evidence uploads. This is useful for license-sensitive or source-only qualification. Existing pins and default upload behavior are unchanged.
 
 ### Full native caller packages
 
@@ -1088,6 +1088,41 @@ The shared Rust writer and native inspector verify the resulting
 version-specific ZIP. Native compile/package qualification is distinct
 from the caller's required Linux runtime suite. No disabled production
 feature or native runtime pass is implied.
+
+For callers that explicitly configure and build native tests, set
+`native-minimum-tests: N` (positive integer) alongside an updated
+pinned engine and caller driver. The default is zero (compile/package
+only). The selected matrix must contain at least one Windows/macOS
+leg; Linux keeps its existing caller-owned minimum and test hooks.
+The shared native adapter runs CTest after compilation, before
+installation, for RelWithDebInfo. Callers still own enabling meaningful
+tests, supplying runtime library paths, display requirements and
+platform-specific test setup through their CMake configuration.
+No caller features or SDK components are silently changed.
+
+The standalone runner can also be used with a configured and built
+CMake test tree:
+
+    python scripts/native_ctest.py run --build /path/to/build --output /path/to/new-evidence --config RelWithDebInfo --minimum-tests 2
+    python scripts/native_ctest.py verify --build /path/to/build --output /path/to/new-evidence --config RelWithDebInfo --minimum-tests 2
+
+The selected configuration must match the single-config build cache
+or exist in the multi-config list. All discovered named tests must
+appear exactly once with successful run status in the CTest JUnit
+report, meeting the explicit floor. Missing, skipped, failed,
+duplicate or incomplete results fail closed. A fresh output directory
+contains inventory.json, ctest.xml and, only on successful execution,
+CTEST.json recording the names, configuration, floor and file hashes.
+The workflow re-verifies that evidence before package handoff and
+uploads it as a separate attempt-specific obs-ci-ctest artifact if
+upload-artifacts is enabled. Old engine pins or custom callers that
+do not produce the required evidence fail when the option is enabled.
+Raw reports may include test output, command arguments and local paths;
+review their disclosure before enabling upload. The receipt is trusted
+build observation, not a signature, package-byte binding, independent
+hosted attestation or full OBS runtime qualification. The existing
+static collector still does not claim test execution verification.
+
 
 ### Opt-in Linux build evidence (local caller)
 

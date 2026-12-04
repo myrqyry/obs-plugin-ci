@@ -92,6 +92,10 @@ on:
         description: Suffix test package artifact names on reruns; archive names stay stable
         type: boolean
         default: false
+      native-minimum-tests:
+        description: Require this many named CTests on each selected Windows/macOS pinned caller leg (0 disables)
+        type: number
+        default: 0
       minimum-tests:
         description: Minimum Linux regression test count
         required: true
@@ -126,6 +130,7 @@ jobs:
           MODULE: ${{ inputs.module }}
           PUBLIC_NAME: ${{ inputs.package-name || inputs.module }}
           MINIMUM_TESTS: ${{ inputs.minimum-tests }}
+          NATIVE_MINIMUM_TESTS: ${{ inputs.native-minimum-tests }}
           ENGINE_REVISION: ${{ inputs.engine-revision }}
           REQUIRED_ENGINE_CAPABILITIES: ${{ inputs.required-engine-capabilities }}
           LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache }}
@@ -221,6 +226,12 @@ jobs:
                   and (not versions or r["obs"] in versions)]
           if not rows:
               raise SystemExit("Matrix selection is empty")
+          native_floor = os.environ.get("NATIVE_MINIMUM_TESTS", "0")
+          if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})", native_floor) or int(native_floor) > 100000:
+              raise SystemExit("Invalid native CTest minimum")
+          if int(native_floor) and (not engine or not any(r["target"] != "linux-x86_64" for r in rows)):
+              raise SystemExit("Native CTests require a pinned caller engine and selected Windows/macOS leg")
+
           if source == "true" and not any(r["target"] == "linux-x86_64" and r["obs"] == "32.2.0" for r in rows):
               raise SystemExit("Source package requires the Linux OBS32.2.0 host")
           if collect == "true" and not any(r["target"] == "linux-x86_64" for r in rows):
@@ -504,6 +515,7 @@ jobs:
       MODULE: ${{ inputs.module }}
       PUBLIC_NAME: ${{ inputs.package-name || inputs.module }}
       MINIMUM_TESTS: ${{ inputs.minimum-tests }}
+      OBS_CI_NATIVE_MINIMUM_TESTS: ${{ inputs.native-minimum-tests }}
       OBS_VERSION: ${{ matrix.obs }}
       ARCHIVE: ${{ format('{0}-{1}-obs{2}-test.{3}', inputs.module, matrix.target, matrix.obs, matrix.extension) }}
       PUBLIC_ARCHIVE: ${{ format('{0}-{1}-obs{2}-test.{3}', inputs.package-name || inputs.module, matrix.target, matrix.obs, matrix.extension) }}
@@ -676,6 +688,14 @@ jobs:
         if: inputs.driver == 'caller'
         shell: bash
         run: bash .github/scripts/ci-verify.sh
+      - name: Verify native CTest evidence
+        if: runner.os != 'Linux' && inputs.native-minimum-tests > 0
+        shell: bash
+        run: |
+          python "$OBS_CI_ENGINE_ROOT/scripts/native_ctest.py" verify \
+            --build "$RUNNER_TEMP/native-caller/build" \
+            --output "$RUNNER_TEMP/native-caller/ctest-evidence" \
+            --config RelWithDebInfo --minimum-tests "$OBS_CI_NATIVE_MINIMUM_TESTS"
       - name: Verify artifact handoff
         shell: bash
         run: |
@@ -880,6 +900,14 @@ jobs:
           "$OBS_CI_ENGINE_ROOT/target/release/obs-ci" audit-source \
             "$RUNNER_TEMP/plugin-ci-source/$PUBLIC_NAME-source.tar.gz" \
             --binary "$RUNNER_TEMP/plugin-ci/$PUBLIC_ARCHIVE"
+      - name: Upload native CTest evidence
+        if: inputs.upload-artifacts && runner.os != 'Linux' && inputs.native-minimum-tests > 0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: obs-ci-ctest-${{ inputs.package-name || inputs.module }}-${{ matrix.target }}-obs${{ matrix.obs }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-caller/ctest-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload verified test package
         if: inputs.upload-artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

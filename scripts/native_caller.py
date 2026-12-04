@@ -1,8 +1,8 @@
 """Build native caller modules with the shared pinned SDK and audited packaging.
 
 Callers explicitly own configure options and the installed payload policy.
-Linux runtime tests remain in their existing caller. Native legs compile and
-inspect the production module; they do not claim runtime-test coverage.
+Linux runtime tests remain in their existing caller. Native legs optionally
+run named CTests before installing and inspecting the production module.
 """
 import importlib.util
 import os
@@ -83,6 +83,9 @@ def configure_args(hook, root, work, target, version):
 def main():
     root = Path(sys.argv[1]).resolve()
     module, target, version, archive = (os.environ[k] for k in ("MODULE", "TARGET", "OBS_VERSION", "ARCHIVE"))
+    minimum = os.environ.get("OBS_CI_NATIVE_MINIMUM_TESTS", "0")
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})", minimum) or int(minimum) > 100000:
+        raise ValueError("Invalid native CTest minimum")
     sdk.sdk_pin(version)
     host, generator = sdk.native_config()
     if host != target or archive != f"{module}-{target}-obs{version}-test.zip":
@@ -121,6 +124,11 @@ def main():
             "-Dobs-frontend-api_DIR=" + sdk.config_dir(prefix, "obs-frontend-api").as_posix(),
             *configure_args(hook, root, work, target, version))
     sdk.run("cmake", "--build", build, "--config", "RelWithDebInfo", "--parallel", "4")
+    if int(minimum):
+        sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run",
+                "--build", build, "--output", work / "ctest-evidence",
+                "--config", "RelWithDebInfo", "--minimum-tests", minimum)
+
     sdk.run("cmake", "--install", build, "--config", "RelWithDebInfo", "--prefix", installed)
     binary = hook.stage(root, installed, stage, target, version)
     if binary != layout(stage, module, target, version)[0]:
@@ -133,7 +141,9 @@ def main():
     output = Path(os.environ["RUNNER_TEMP"]) / "plugin-ci"
     sdk.run(cli, "pack", "--stage", stage, "--output", output, "--archive-name", archive)
     sdk.run(cli, "inspect-module", output / archive, "--module", module, "--target", target, "--obs-version", version)
-    print(f"{target} OBS {version}: native compile and verified package; runtime tests are separate.")
+    print(f"{target} OBS {version}: native compile and verified package; "
+          + ("named CTests verified; full OBS runtime remains separate." if int(minimum)
+             else "runtime tests are separate."))
 
 
 if __name__ == "__main__":
