@@ -85,7 +85,56 @@ def bind(lib, name, restype, *argtypes):
     return fn
 
 
-def worker(library, version, binary, data, config, expected_ids, output):
+REGISTRY_KINDS = ("source", "input", "filter", "transition", "output", "encoder", "service")
+
+
+def registry_requirements(source_ids, typed):
+    expected = {}
+    for kind, value in [("source", v) for v in source_ids] + [tuple(v.split("=", 1)) if "=" in v else ("", v) for v in typed]:
+        if kind not in REGISTRY_KINDS or not value.strip() or len(value) > 512 or any(ord(c) < 32 for c in value):
+            raise ValueError(f"Invalid registry requirement: {kind}={value}")
+        values = expected.setdefault(kind, [])
+        if value in values:
+            raise ValueError(f"Duplicate registry requirement: {kind}={value}")
+        values.append(value)
+    if not expected or sum(map(len, expected.values())) > 1000:
+        raise ValueError("Specify 1 to 1000 registry requirements")
+    return {kind: sorted(values) for kind, values in sorted(expected.items())}
+
+
+def registry_delta(before, after, expected):
+    if before.keys() != after.keys():
+        raise ValueError("Registry enumeration categories changed")
+    added = {kind: sorted(after[kind] - before[kind]) for kind in before}
+    for kind, values in expected.items():
+        missing = set(values) - set(added.get(kind, []))
+        if missing:
+            raise ValueError(f"Expected new {kind} IDs not observed: {sorted(missing)}; observed: {added.get(kind, [])}")
+    return added
+
+
+def registry_snapshot(lib):
+    result = {}
+    for kind in REGISTRY_KINDS:
+        enum = bind(lib, f"obs_enum_{kind}_types", ctypes.c_bool, ctypes.c_size_t, ctypes.POINTER(ctypes.c_char_p))
+        ids = set()
+        for index in range(10000):
+            value = ctypes.c_char_p()
+            if not enum(index, ctypes.byref(value)):
+                break
+            if not value.value:
+                raise ValueError(f"Empty {kind} registry ID")
+            name = value.value.decode("utf-8")
+            if name in ids:
+                raise ValueError(f"Duplicate {kind} registry ID: {name}")
+            ids.add(name)
+        else:
+            raise ValueError(f"{kind} enumeration exceeded bound")
+        result[kind] = ids
+    return result
+
+
+def worker(library, version, binary, data, config, expected, output):
     lib = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     string = ctypes.c_char_p
     ptr = ctypes.c_void_p
@@ -96,32 +145,33 @@ def worker(library, version, binary, data, config, expected_ids, output):
     shutdown = bind(lib, "obs_shutdown", None)
     open_module = bind(lib, "obs_open_module", ctypes.c_int, ctypes.POINTER(ptr), string, string)
     init_module = bind(lib, "obs_init_module", ctypes.c_bool, ptr)
-    enum_types = bind(lib, "obs_enum_source_types", ctypes.c_bool, ctypes.c_size_t, ctypes.POINTER(string))
-    def source_ids():
-        result = set()
-        for idx in range(10000):
-            value = string()
-            if not enum_types(idx, ctypes.byref(value)):
-                return result
-            if value.value:
-                result.add(value.value.decode("utf-8"))
-        raise ValueError("Source enumeration exceeded bound")
     if not startup(b"en-US", os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
-        before = source_ids()
+        before = registry_snapshot(lib)
         module = ptr()
         status = open_module(ctypes.byref(module), os.fsencode(binary), os.fsencode(data))
         if status != 0 or not module:
             raise ValueError(f"obs_open_module failed: {status}")
         if not init_module(module):
             raise ValueError("obs_init_module failed")
-        added = source_ids() - before
-        if not set(expected_ids) <= added:
-            raise ValueError(f"Expected registered source IDs not observed: {sorted(added)}")
+        after = registry_snapshot(lib)
+        added = registry_delta(before, after, expected)
+        flags = bind(lib, "obs_get_source_output_flags", ctypes.c_uint32, string)
+        display = bind(lib, "obs_source_get_display_name", string, string)
+        source_metadata = []
+        for name in added["source"]:
+            value = display(name.encode("utf-8"))
+            source_metadata.append({"id": name, "display_name": value.decode("utf-8") if value else None,
+                                    "output_flags": flags(name.encode("utf-8")),
+                                    "kinds": [kind for kind in ("input", "filter", "transition") if name in added[kind]]})
     finally:
         shutdown()
-    output.write_text(json.dumps({"libobs_version": actual, "registered_source_ids": sorted(added),
+    output.write_text(json.dumps({"libobs_version": actual, "registered_source_ids": added["source"],
+                                  "registry": {"schema": 1, "expected_new_ids": expected,
+                                               "before": {k: sorted(v) for k, v in before.items()},
+                                               "after": {k: sorted(v) for k, v in after.items()},
+                                               "added": added, "source_metadata": source_metadata},
                                   "module_opened": True, "module_initialized": True,
                                   "shutdown_completed": True}, indent=2))
 
@@ -136,11 +186,14 @@ def main():
                         help="Explicit trusted additional shared-library directory (repeatable)")
     parser.add_argument("--module", required=True)
     parser.add_argument("--obs-version", required=True)
-    parser.add_argument("--source-id", action="append", required=True)
+    parser.add_argument("--source-id", action="append", default=[])
+    parser.add_argument("--registry-id", action="append", default=[],
+                        help="Require newly registered KIND=ID (input/filter/transition/output/encoder/service/source)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise ValueError("Linux x86_64 runtime required")
+    expected = registry_requirements(args.source_id, args.registry_id)
     root = args.output.absolute()
     root.mkdir(parents=True, exist_ok=False)
     library = args.libobs.resolve(strict=True)
@@ -178,7 +231,7 @@ def main():
         lib_hash = digest(library)
         command = ["xvfb-run", "-a", sys.executable, str(Path(__file__).resolve()), "--worker",
                    str(library), args.obs_version, str(binary), str(data), str(work / "config"),
-                   json.dumps(args.source_id), str(result_path)]
+                   json.dumps(expected), str(result_path)]
         with (root / "runtime.log").open("wb") as log:
             subprocess.run(command, env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT,
                            timeout=60, check=True)
@@ -193,7 +246,7 @@ def main():
                       declared_caller_revision=report.get("declared_caller_revision"),
                       declared_engine_revision=report.get("declared_engine_revision"),
                       local_audit_engine_sha256=engine_hash,
-                      target="linux-x86_64", expected_source_ids=args.source_id,
+                      target="linux-x86_64", expected_source_ids=expected.get("source", []),
                       libobs_path=str(library), libobs_sha256=lib_hash,
                       dependency_directories=[str(p) for p in dependencies],
                       frontend_verified=False, rendering_verified=False, abi_certified=False)

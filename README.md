@@ -783,6 +783,29 @@ narrow module initialization receipt with archive and libobs digests; no
 frontend, rendering or full ABI certification is inferred. A failure keeps
 the runtime log but emits no successful runtime receipt.
 
+Repeat `--registry-id KIND=ID` to require newly observed registrations
+in a specific category: source, input, filter, transition, output,
+encoder or service. The original --source-id remains supported; at
+least one requirement of either form is mandatory. The schema-1
+runtime receipt adds a versioned registry section containing before,
+after and newly added IDs for every category, required typed IDs, and
+display names/output flags for new sources. Source categories overlap:
+an input is also a source. Numeric output flags describe registered
+capabilities, not demonstrated behavior. Built-in registrations do not
+satisfy new-ID requirements. Enumeration and display-name callbacks
+execute within the trusted isolated worker. This does not instantiate
+objects, exercise their lifecycle, or validate audio/video processing.
+
+The optional real-package regression compiles the checked-in registry
+fixture and exercises the actual runtime harness against explicitly
+supplied Linux OBS 32.2.0 SDK bytes (build the Rust debug CLI first):
+
+    OBS_CI_REGISTRY_SDK=/path/to/sdk python3 tests/test_runtime_smoke.py
+
+Without that environment variable the real SDK case is skipped; the
+other boundary and registry contract tests run normally.
+
+
 For isolated real installer testing, snapshot the known old-owned tree and
 the expected-new tree mapped to the installer's destination layout, and
 snapshot the fixture destination before and after the actual installer

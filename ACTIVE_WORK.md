@@ -1519,3 +1519,33 @@ and Windows native-ctest-proof. Hosted Windows/macOS execution pending;
 no push/install or production caller changes. Next finish CTest
 evidence integration for caller-specific environments and hosted pilot
 when authorized, or advance #53/#57–63 runtime registry/lifecycle.
+
+
+## 2026-12-03 — Typed headless OBS registry observation (#53)
+
+Extended trusted isolated Linux runtime_smoke worker with seven
+registry enumerations (source/input/filter/transition/output/encoder/
+service), before/after/delta, typed --registry-id KIND=ID requirements,
+source display names and numeric output flags; preserves --source-id
+and existing receipt fields. At least one explicit requirement; duplicate,
+invalid or absent typed registration fails before successful receipt.
+Bounded enumeration; newly observed IDs only, no builtin substitution.
+No object creation, frontend, audio/video, installed-plugin or hosted
+qualification. Real fixture registers input/filter/output, optional
+OBS_CI_REGISTRY_SDK test compiles and packages it with Rust CLI,
+runs actual isolated libobs and checks wrong-kind rejection.
+
+RED missing registry functions; GREEN all five runtime tests including
+real package with explicit OBS32.2.0 library, flags input=2 filter=6,
+display names, three typed registrations, shutdown and wrong-kind
+negative control. Prior pinned SDK environment receipt re-verification
+now fails package_db_sha256 (system packages changed). Did not weaken
+the check or rebuild/reuse as a verified cache; exact runtime version
+and library bytes hash observed in runtime receipt, prior receipt and
+failed re-verification diagnostic retained. Evidence in Windows
+runtime-registry-proof, /tmp/obs-ci-registry-*.log. Existing runtime,
+install upgrade, installer, workflow, workflow audit, qualification,
+Rust parity suites passed; static policy clean. No normal OBS startup,
+installation, push or migration. Next #57–63 explicit isolated source
+creation/settings/property/update/release checks, then audio/video
+fixtures, with no implied frontend or device qualification.
