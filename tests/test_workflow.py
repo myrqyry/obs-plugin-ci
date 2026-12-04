@@ -202,6 +202,49 @@ class Contract(unittest.TestCase):
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Restore verified shared engine"), names.index("Build and verify caller package"))
 
+    def test_catalog_projections_and_capability_requirements(self):
+        subprocess.run([sys.executable, str(ROOT / "scripts/sync_catalog.py")], check=True)
+        # Prove drift detection and regeneration without touching real pins.
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("scripts/sync_catalog.py", "scripts/obs-catalog.json",
+                         "scripts/obs-sdk-pins.json", ".github/workflows/build.yml",
+                         "scripts/prepare-linux-sdk.sh", "scripts/run-linux-caller.sh"):
+                dest = root / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, dest)
+            pins = root / "scripts/obs-sdk-pins.json"
+            pins.write_text("{}")
+            cmd = [sys.executable, str(root / "scripts/sync_catalog.py")]
+            rejected = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("Catalog drift", rejected.stdout)
+            self.assertEqual(pins.read_text(), "{}")
+            subprocess.run([*cmd, "--write"], check=True, capture_output=True)
+            subprocess.run(cmd, check=True, capture_output=True)
+            self.assertEqual(json.loads(pins.read_text()),
+                             json.loads((ROOT / "scripts/obs-sdk-pins.json").read_text()))
+
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["required-engine-capabilities"]["default"], "")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("linux", "caller", REQUIRED_ENGINE_CAPABILITIES="catalog-v1"))
+        self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION=pin,
+                                    REQUIRED_ENGINE_CAPABILITIES="catalog-v1,catalog-v1"))
+        self.assertIsNone(self.plan("linux", "caller", ENGINE_REVISION=pin,
+                                    REQUIRED_ENGINE_CAPABILITIES="catalog-v1,"))
+        self.assertIsNotNone(self.plan("linux", "caller", ENGINE_REVISION=pin,
+                                       REQUIRED_ENGINE_CAPABILITIES="catalog-v1,future-v2"))
+        steps = self.workflow["jobs"]["engines"]["steps"]
+        names = [s.get("name") for s in steps]
+        check = steps[names.index("Require engine capabilities")]
+        self.assertIn("inputs.required-engine-capabilities != ''", check["if"])
+        self.assertLess(names.index("Compile and bundle pinned engine"), names.index("Require engine capabilities"))
+        self.assertLess(names.index("Require engine capabilities"), names.index("Save verified Linux engine bundle"))
+        self.assertIn("verify", check["run"])
+        self.assertIn("capabilities", check["run"])
+
     def test_linux_first_partitions_exact_selected_matrix(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]
         self.assertEqual(inputs["linux-first"]["default"], "false")

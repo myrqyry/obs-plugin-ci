@@ -33,9 +33,18 @@ pub fn inspect_module(path: &Path, module: &str, target: &str, obs: &str) -> Res
     {
         return Err("Invalid module identifier".into());
     }
-    if !matches!(obs, "32.2.0" | "33.0.3") {
-        return Err("Unsupported OBS version".into());
-    }
+    let catalog = crate::catalog::load()?;
+    let layout = catalog
+        .versions
+        .iter()
+        .find(|v| v.version == obs)
+        .and_then(|v| v.layout)
+        .ok_or("Unsupported OBS version")?;
+    let row = catalog
+        .matrix
+        .iter()
+        .find(|r| r.target == target && r.obs == obs)
+        .ok_or("Unsupported native target")?;
     let module_path = match target {
         "linux-x86_64" | "windows-x64" => {
             let ext = if target == "linux-x86_64" {
@@ -43,21 +52,17 @@ pub fn inspect_module(path: &Path, module: &str, target: &str, obs: &str) -> Res
             } else {
                 "dll"
             };
-            let middle = if obs == "32.2.0" { "bin/64bit/" } else { "" };
+            let middle = if layout == "legacy" { "bin/64bit/" } else { "" };
             format!("{module}/{middle}{module}.{ext}")
         }
         "macos-arm64" | "macos-x86_64" => format!("{module}.plugin/Contents/MacOS/{module}"),
         _ => return Err("Unsupported native target".into()),
     };
-    let archive_ext = if target == "linux-x86_64" {
-        ".tar.gz"
-    } else {
-        ".zip"
-    };
+    let archive_ext = format!(".{}", row.extension);
     if !path
         .file_name()
         .and_then(|s| s.to_str())
-        .is_some_and(|name| name.ends_with(archive_ext))
+        .is_some_and(|name| name.ends_with(&archive_ext))
     {
         return Err("Archive extension does not match target".into());
     }

@@ -1,4 +1,5 @@
 mod audit;
+mod catalog;
 mod handoff;
 mod native;
 mod pack;
@@ -17,6 +18,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Print the embedded OBS SDK and production matrix catalog.
+    Catalog,
+    /// Report engine capabilities and reject unmet versioned requirements.
+    Capabilities {
+        #[arg(long, value_delimiter = ',')]
+        require: Vec<String>,
+    },
     /// Preview the existing shared workflow matrix as JSON.
     Plan {
         #[arg(long)]
@@ -143,6 +151,13 @@ enum Command {
 
 fn run(command: Command) -> Result<(), Box<dyn Error>> {
     match command {
+        Command::Catalog => println!("{}", serde_json::to_string(&catalog::load()?)?),
+        Command::Capabilities { require } => {
+            println!(
+                "{}",
+                serde_json::to_string(&catalog::capabilities(&require)?)?
+            );
+        }
         Command::Plan {
             module,
             package_name,

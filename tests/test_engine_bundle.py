@@ -23,6 +23,36 @@ TARGET = {
 
 
 class EngineBundle(unittest.TestCase):
+    def test_required_capabilities_execute_only_verified_bundle(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        step = next(s for s in workflow["jobs"]["engines"]["steps"]
+                    if s.get("name") == "Require engine capabilities")
+        code = step["run"].split("<<'PYTHON'\n", 1)[1].rsplit("\nPYTHON", 1)[0]
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / "engine-bundle"
+            subprocess.run([sys.executable, str(SCRIPT), "pack", "--target", TARGET,
+                            "--revision", revision, "--binary", str(EXE),
+                            "--directory", str(directory)], check=True)
+            env = {**os.environ, "TARGET": TARGET, "ENGINE_REVISION": revision,
+                   "RUNNER_TEMP": str(root), "REQUIRED_ENGINE_CAPABILITIES": "catalog-v1"}
+            def check(**extra):
+                return subprocess.run([sys.executable, "-c", code], cwd=ROOT,
+                                      env={**env, **extra}, capture_output=True, text=True)
+            result = check()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("catalog-v1", json.loads(result.stdout)["capabilities"])
+            unsupported = check(REQUIRED_ENGINE_CAPABILITIES="future-v999")
+            self.assertNotEqual(unsupported.returncode, 0)
+            self.assertIn("Unsupported required engine capability", unsupported.stderr)
+            self.assertEqual(unsupported.stdout, "")
+            (directory / EXE.name).write_bytes(b"tampered")
+            tampered = check()
+            self.assertNotEqual(tampered.returncode, 0)
+            self.assertIn("Engine receipt mismatch", tampered.stderr)
+            self.assertEqual(tampered.stdout, "")
+
     def test_matrix_deduplicates_obs_versions_and_omits_linux(self):
         def matrix(targets):
             rows = [{"target": target, "obs": obs} for target in targets

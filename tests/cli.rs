@@ -903,3 +903,74 @@ fn streaming_tar_requires_matching_manifest_before_any_receipt() {
         format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()))
     );
 }
+
+#[test]
+fn catalog_and_capabilities_preserve_sdk_contracts() {
+    let catalog = cli().arg("catalog").output().unwrap();
+    assert!(catalog.status.success(), "{catalog:?}");
+    let value: serde_json::Value = serde_json::from_slice(&catalog.stdout).unwrap();
+    assert_eq!(value["schema"], 1);
+    let versions = value["versions"].as_array().unwrap();
+    let historical = versions.iter().find(|v| v["version"] == "33.0.1").unwrap();
+    assert!(historical["layout"].is_null());
+    assert_eq!(
+        historical["linux_recipes"],
+        serde_json::json!(["legacy-core"])
+    );
+    assert_eq!(value["matrix"].as_array().unwrap().len(), 8);
+    for (version, recipe, hash) in [
+        (
+            "32.2.0",
+            "legacy-core",
+            "d7f55c28b23ecb664077404df0d287398b8a990e9137165c2f67b094934209db",
+        ),
+        (
+            "32.2.0",
+            "streaming-minimal",
+            "aa4b1a9a8c49091fb6318673bf5b29a9178fa078160ba0c6433facba9793a04e",
+        ),
+        (
+            "33.0.1",
+            "legacy-core",
+            "d84802120d2ca9332e2337916d3407485fa4de4f2f2b9150bd7f9a47990e67de",
+        ),
+        (
+            "33.0.3",
+            "streaming-minimal",
+            "16e9ae3b85ff323b7439931ea0ce7f7b4e2adc657b5c8a2b966595f4e6a9865c",
+        ),
+    ] {
+        let result = cli()
+            .args(["sdk-plan", "--obs-version", version, "--recipe", recipe])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let plan: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(plan["recipe_sha256"], hash);
+    }
+    let caps = cli()
+        .args([
+            "capabilities",
+            "--require",
+            "catalog-v1,sdk-fingerprint-diff-v1",
+        ])
+        .output()
+        .unwrap();
+    assert!(caps.status.success(), "{caps:?}");
+    let report: serde_json::Value = serde_json::from_slice(&caps.stdout).unwrap();
+    assert_eq!(report["schema"], 1);
+    assert!(
+        report["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("catalog-v1"))
+    );
+    for requirement in ["nonexistent-v1", "catalog-v1,catalog-v1"] {
+        let fail = cli()
+            .args(["capabilities", "--require", requirement])
+            .output()
+            .unwrap();
+        assert!(!fail.status.success());
+        assert!(fail.stdout.is_empty());
+    }
+}

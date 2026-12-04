@@ -33,18 +33,12 @@ pub struct Plan {
 }
 
 pub fn plan(version: &str, recipe: &str) -> Result<Plan> {
-    let source_sha256 = match (version, recipe) {
-        ("32.2.0", "streaming-minimal" | "legacy-core") => {
-            "c333e4a7d5c4a94c7bb4833f046368e0ac5e981fb3964ca4981b23be1dfbda4a"
-        }
-        ("33.0.3", "streaming-minimal") => {
-            "b0eff217a972e1dd9951ce24d66595c723dde847461b16de07eb33d75ec34659"
-        }
-        ("33.0.1", "legacy-core") => {
-            "9174ee0e3677c92d0d060bdce4c5d44dfee9fd3afddfb6333f098fd029b8de2b"
-        }
-        _ => return Err("Unsupported OBS SDK version/recipe pair".into()),
-    };
+    let source_sha256 = crate::catalog::load()?
+        .versions
+        .into_iter()
+        .find(|v| v.version == version && v.linux_recipes.contains(&recipe))
+        .ok_or("Unsupported OBS SDK version/recipe pair")?
+        .source_sha256;
     let mut cmake_options = vec![
         "-DCMAKE_BUILD_TYPE=Release".into(),
         "-DOBS_CMAKE_VERSION:STRING=3.0.0".into(),

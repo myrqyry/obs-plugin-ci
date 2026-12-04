@@ -64,13 +64,12 @@ pub fn plan(
         return Err("Source packages require a caller-owned verifier".into());
     }
     let (targets, versions) = selection;
+    let catalog = crate::catalog::load().map_err(|e| e.to_string())?;
+    let allowed_targets: Vec<_> = catalog.matrix.iter().map(|r| r.target).collect();
+    let allowed_versions: Vec<_> = catalog.matrix.iter().map(|r| r.obs).collect();
     for (kind, values, allowed) in [
-        (
-            "target",
-            targets,
-            &["linux-x86_64", "windows-x64", "macos-arm64", "macos-x86_64"][..],
-        ),
-        ("OBS version", versions, &["32.2.0", "33.0.3"][..]),
+        ("target", targets, &allowed_targets),
+        ("OBS version", versions, &allowed_versions),
     ] {
         let mut seen = std::collections::BTreeSet::new();
         for value in values {
@@ -80,33 +79,33 @@ pub fn plan(
         }
     }
     let mut include = Vec::new();
-    for (obs, linux_runner) in [("32.2.0", "ubuntu-24.04"), ("33.0.3", "ubuntu-26.04")] {
-        for (target, label, runner, extension) in [
-            ("linux-x86_64", "Linux x86_64", linux_runner, "tar.gz"),
-            ("windows-x64", "Windows x64", "windows-2025-vs2026", "zip"),
-            ("macos-arm64", "macOS Apple Silicon", "macos-26", "zip"),
-            ("macos-x86_64", "macOS Intel", "macos-26-intel", "zip"),
-        ] {
-            if profile == "linux" && target != "linux-x86_64" {
-                continue;
-            }
-            if profile == "linux-obs32" && (target != "linux-x86_64" || obs != "32.2.0") {
-                continue;
-            }
-            if (!targets.is_empty() && !targets.iter().any(|v| v == target))
-                || (!versions.is_empty() && !versions.iter().any(|v| v == obs))
-            {
-                continue;
-            }
-            include.push(Row {
-                target,
-                label,
-                runner,
-                obs,
-                extension,
-                emit_source: false,
-            });
+    for row in catalog.matrix {
+        let crate::catalog::Row {
+            target,
+            label,
+            runner,
+            obs,
+            extension,
+        } = row;
+        if profile == "linux" && target != "linux-x86_64" {
+            continue;
         }
+        if profile == "linux-obs32" && (target != "linux-x86_64" || obs != "32.2.0") {
+            continue;
+        }
+        if (!targets.is_empty() && !targets.iter().any(|v| v == target))
+            || (!versions.is_empty() && !versions.iter().any(|v| v == obs))
+        {
+            continue;
+        }
+        include.push(Row {
+            target,
+            label,
+            runner,
+            obs,
+            extension,
+            emit_source: false,
+        });
     }
     if include.is_empty() {
         return Err("Matrix selection is empty".into());

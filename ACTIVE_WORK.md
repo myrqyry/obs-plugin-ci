@@ -1270,3 +1270,38 @@ enabling. Full green runs may have longer critical path; nine non-Linux
 jobs avoided on failed full-profile baseline, not measured CI savings.
 Next #1/#88 catalog and capability negotiation; preserve support and
 existing pins, then #25–29 static ABI and #47 cross-platform tests.
+
+
+## 2026-12-03 — Embedded OBS catalog and versioned engine capability gate (#1/#88)
+
+Canonical scripts/obs-catalog.json records existing source pins, native
+dependency dates, Linux recipe pairs, caller default recipes, layouts
+and eight production rows. Rust SDK plan, matrix and module inspection
+consume embedded catalog; historical 33.0.1 remains SDK-only.
+sync_catalog.py check/explicit --write regenerates matching native
+pin JSON, inline workflow rows and Linux shell bootstrap/driver
+projection. No new loader requirement for old pinned engines.
+Workflow selector sets derive from catalog rows. Fixture-specific
+source-host semantics and remaining Python layout logic deliberately
+unchanged. All four old SDK recipe SHA-256 values preserved exactly;
+no SDK support expansion or receipt format change.
+
+New catalog and capabilities CLI JSON schema 1. Versioned capability
+names describe implemented CLI contracts, not actual hosted/runtime
+qualification. Optional required-engine-capabilities workflow input
+requires full pinned caller engine, validates syntax/duplicates and
+runs verified bundle's capabilities --require after compile/reuse and
+before cache save/artifact upload. Empty default keeps old pin path;
+unsupported or old CLI fails closed when requirements requested.
+Shared baseline aliases automatically inherit gate.
+
+RED missing commands/projection. GREEN 10 Rust unit + 21 CLI tests,
+34 workflow contracts including disposable drift detection/regeneration,
+9 engine transport tests including actual verified binary capability
+success/unsupported/tampered refusal, 5 Rust parity, 6 qualification,
+5 build receipt, 5 workflow audit, 7 native caller, fmt/clippy/build
+locked offline Rust1.93.1, static policy clean. Evidence
+/tmp/obs-ci-catalog-*.log. No hosted run, push, or caller migration.
+Catalog consolidation partial for other Python fixture/runtime/install
+layout logic. Capabilities are not platform availability promises.
+Next #25–29 static ABI inspection; #47 native CTest parity separately.

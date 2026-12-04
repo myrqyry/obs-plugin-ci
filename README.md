@@ -214,6 +214,18 @@ real executable bytes. The hosted cache restore/save integration and
 Windows/macOS caching are not qualified; Windows/macOS caching is not
 enabled by this option. No existing caller pins are migrated automatically.
 
+For pinned caller engines, `required-engine-capabilities` optionally
+accepts a comma-separated list of versioned CLI capability identifiers,
+for example `catalog-v1,sdk-fingerprint-diff-v1`. The shared producer
+verifies the exact bundled executable, then invokes its capabilities
+command before cache save or artifact upload. Unknown requirements
+(including engines too old to implement the command) fail closed.
+No check is requested by default; older pins remain usable with the
+previous workflow contracts. These identifiers describe implemented
+CLI contracts, not hosted qualification, runtime ABI compatibility,
+or availability of Linux-only SDK commands on non-Linux hosts.
+
+
 For pinned caller adapters, `linux-first: true` additionally changes
 scheduling, not coverage. All selected Linux rows (including their one
 Linux engine producer) complete their original build, test, packaging and
@@ -785,6 +797,34 @@ The catalog preserves the observed Linux build contracts:
 | --- | --- | --- |
 | streaming-minimal | 32.2.0, 33.0.3 | Streaming Media prepare-obs32-sdk.sh and obs-sdk-pins.json |
 | legacy-core | 32.2.0, 33.0.1 | Framerot/UI Augment SDK scripts; HyperShader OBS33 compatibility script |
+
+The versioned source of matrix rows, package layouts, source archive
+pins, native dependency dates and supported Linux recipe pairs is
+`scripts/obs-catalog.json`. Rust embeds this file; the workflow planner,
+legacy native pin file and Linux shell bootstrap/driver retain compatible
+generated projections so callers pinned to older engines do not need
+a new catalog loader. Update the catalog and run:
+
+    python3 scripts/sync_catalog.py --write
+    python3 scripts/sync_catalog.py
+
+The read-only check runs in the workflow contract tests and reports drift;
+regeneration is explicit. Other fixture-specific policies and existing
+Python layout rules are not yet fully consolidated. OBS 33.0.1 remains a
+Linux SDK recipe only, not an additional production matrix row.
+The production source artifact remains tied to Linux OBS 32.2.0;
+the local fixture planner's existing source selection is unchanged.
+
+Inspect the embedded catalog or negotiate versioned CLI capabilities:
+
+    obs-ci catalog
+    obs-ci capabilities
+    obs-ci capabilities --require catalog-v1,sdk-fingerprint-diff-v1
+
+Catalog and capability output schema version is 1. A missing/duplicate
+required capability fails without emitting a successful JSON report.
+All existing SDK recipe digests and receipt shapes are unchanged.
+
 
 The streaming recipe explicitly disables scripting and browser; the
 legacy recipe does not override those options. Both specify the original

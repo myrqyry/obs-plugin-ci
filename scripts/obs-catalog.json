@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "versions": [
+    {
+      "version": "32.2.0",
+      "source_sha256": "c333e4a7d5c4a94c7bb4833f046368e0ac5e981fb3964ca4981b23be1dfbda4a",
+      "dependencies": "2026-07-15",
+      "layout": "legacy",
+      "linux_recipes": [
+        "legacy-core",
+        "streaming-minimal"
+      ],
+      "caller_recipe": "legacy-core"
+    },
+    {
+      "version": "33.0.1",
+      "source_sha256": "9174ee0e3677c92d0d060bdce4c5d44dfee9fd3afddfb6333f098fd029b8de2b",
+      "dependencies": null,
+      "layout": null,
+      "linux_recipes": [
+        "legacy-core"
+      ],
+      "caller_recipe": null
+    },
+    {
+      "version": "33.0.3",
+      "source_sha256": "b0eff217a972e1dd9951ce24d66595c723dde847461b16de07eb33d75ec34659",
+      "dependencies": "2026-10-23",
+      "layout": "modern",
+      "linux_recipes": [
+        "streaming-minimal"
+      ],
+      "caller_recipe": "streaming-minimal"
+    }
+  ],
+  "matrix": [
+    {
+      "target": "linux-x86_64",
+      "label": "Linux x86_64",
+      "runner": "ubuntu-24.04",
+      "obs": "32.2.0",
+      "extension": "tar.gz"
+    },
+    {
+      "target": "windows-x64",
+      "label": "Windows x64",
+      "runner": "windows-2025-vs2026",
+      "obs": "32.2.0",
+      "extension": "zip"
+    },
+    {
+      "target": "macos-arm64",
+      "label": "macOS Apple Silicon",
+      "runner": "macos-26",
+      "obs": "32.2.0",
+      "extension": "zip"
+    },
+    {
+      "target": "macos-x86_64",
+      "label": "macOS Intel",
+      "runner": "macos-26-intel",
+      "obs": "32.2.0",
+      "extension": "zip"
+    },
+    {
+      "target": "linux-x86_64",
+      "label": "Linux x86_64",
+      "runner": "ubuntu-26.04",
+      "obs": "33.0.3",
+      "extension": "tar.gz"
+    },
+    {
+      "target": "windows-x64",
+      "label": "Windows x64",
+      "runner": "windows-2025-vs2026",
+      "obs": "33.0.3",
+      "extension": "zip"
+    },
+    {
+      "target": "macos-arm64",
+      "label": "macOS Apple Silicon",
+      "runner": "macos-26",
+      "obs": "33.0.3",
+      "extension": "zip"
+    },
+    {
+      "target": "macos-x86_64",
+      "label": "macOS Intel",
+      "runner": "macos-26-intel",
+      "obs": "33.0.3",
+      "extension": "zip"
+    }
+  ]
+}
