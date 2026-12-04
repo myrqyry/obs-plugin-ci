@@ -214,6 +214,24 @@ real executable bytes. The hosted cache restore/save integration and
 Windows/macOS caching are not qualified; Windows/macOS caching is not
 enabled by this option. No existing caller pins are migrated automatically.
 
+For pinned caller adapters, `linux-first: true` additionally changes
+scheduling, not coverage. All selected Linux rows (including their one
+Linux engine producer) complete their original build, test, packaging and
+audit steps before the remaining engine producers or native builds start.
+The default is false. A selected matrix with no Linux row or no pinned
+engine is rejected rather than silently adding or dropping work.
+Linux-only selections run only the baseline phase. Artifact names,
+source-package requirements, retry-safe options and per-leg test floors
+are unchanged. The optional collector still checks the original complete
+planned matrix, and refuses to run on incomplete or failed phases.
+The same step and environment definitions are shared using GitHub Actions
+YAML anchors and aliases, not reduced baseline scripts. Baseline job IDs
+differ from the parallel path, so review required-check configuration and
+external job-ID consumers before enabling the option. It trades potentially
+longer successful-run wall time for fewer runner jobs on early failures;
+actual hosted scheduling and cache-service behavior require a pilot.
+
+
 
 Caller adapters invoking the shared Linux driver may also opt in with
 `linux-sdk-cache: true` alongside `engine-revision`. This runs the caller's

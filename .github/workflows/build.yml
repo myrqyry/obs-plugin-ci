@@ -40,6 +40,10 @@ on:
         description: Optional immutable obs-plugin-ci engine commit for same-run executable reuse (caller driver)
         type: string
         default: ""
+      linux-first:
+        description: Finish selected Linux qualification legs before scheduling non-Linux engines and builds
+        type: boolean
+        default: false
       linux-engine-cache:
         description: Opt in to verified compiled engine caching on trusted Linux default-branch runs
         type: boolean
@@ -100,6 +104,11 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       engines: ${{ steps.matrix.outputs.engines }}
       package-pattern: ${{ steps.matrix.outputs.package-pattern }}
+      baseline-matrix: ${{ steps.matrix.outputs.baseline-matrix }}
+      remaining-matrix: ${{ steps.matrix.outputs.remaining-matrix }}
+      baseline-engines: ${{ steps.matrix.outputs.baseline-engines }}
+      remaining-engines: ${{ steps.matrix.outputs.remaining-engines }}
+      has-remaining: ${{ steps.matrix.outputs.has-remaining }}
     steps:
       - name: Select qualified matrix
         id: matrix
@@ -116,6 +125,7 @@ jobs:
           ENGINE_REVISION: ${{ inputs.engine-revision }}
           LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache }}
           LINUX_ENGINE_CACHE: ${{ inputs.linux-engine-cache }}
+          LINUX_FIRST: ${{ inputs.linux-first }}
           WORKFLOW_AUDIT: ${{ inputs.workflow-audit }}
           VERIFY_SOURCE_PAYLOAD: ${{ inputs.verify-source-payload }}
           RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
@@ -201,6 +211,13 @@ jobs:
               raise SystemExit("Source package requires the Linux OBS32.2.0 host")
           if collect == "true" and not any(r["target"] == "linux-x86_64" for r in rows):
               raise SystemExit("Automatic qualification requires a Linux target for its shared engine")
+          first = os.environ.get("LINUX_FIRST", "false")
+          if first not in ("true", "false"):
+              raise SystemExit("Invalid Linux-first option")
+          baseline = [r for r in rows if r["target"] == "linux-x86_64"] if first == "true" else []
+          if first == "true" and (not engine or not baseline):
+              raise SystemExit("Linux-first qualification requires a pinned caller engine and at least one selected Linux leg")
+          remaining = [r for r in rows if r not in baseline]
           hosts = {}
           if engine:
               for row in rows:
@@ -214,6 +231,14 @@ jobs:
               out.write("matrix=" + json.dumps({"include": rows}, separators=(",", ":")) + "\n")
               out.write("engines=" + json.dumps({"include": list(hosts.values())}, separators=(",", ":")) + "\n")
               out.write("package-pattern=" + pattern + "\n")
+              for key, selected in (
+                  ("baseline-matrix", baseline), ("remaining-matrix", remaining),
+                  ("baseline-engines", [h for h in hosts.values() if h["target"] == "linux-x86_64" and baseline]),
+                  ("remaining-engines", [h for h in hosts.values() if not baseline or h["target"] != "linux-x86_64"]),
+              ):
+                  out.write(key + "=" + json.dumps({"include": selected}, separators=(",", ":")) + "\n")
+              out.write("has-remaining=" + ("true" if remaining else "false") + "\n")
+
           PYTHON
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -288,20 +313,20 @@ jobs:
           "$python" "$engine/scripts/audit_workflows.py" "$GITHUB_WORKSPACE/.github/workflows"
 
   engines:
-    needs: plan
-    if: inputs.engine-revision != ''
+    needs: [plan, baseline]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.engine-revision != '' && needs.plan.outputs.has-remaining == 'true' && ((inputs.linux-first && needs.baseline.result == 'success') || (!inputs.linux-first && needs.baseline.result == 'skipped')) }}
     name: Shared engine · ${{ matrix.target }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.engines) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.remaining-engines) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    env:
+    env: &engine_env
       TARGET: ${{ matrix.target }}
       ENGINE_REVISION: ${{ inputs.engine-revision }}
       RUSTUP_TOOLCHAIN: "1.93.1"
       PYTHONDONTWRITEBYTECODE: "1"
-    steps:
+    steps: &engine_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myrqyry/obs-plugin-ci
@@ -434,15 +459,15 @@ jobs:
           compression-level: 0
 
   build:
-    needs: [plan, engines]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.engines.result == 'success' || needs.engines.result == 'skipped') }}
+    needs: [plan, engines, baseline]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has-remaining == 'true' && ((inputs.linux-first && needs.baseline.result == 'success') || (!inputs.linux-first && needs.baseline.result == 'skipped')) && ((inputs.engine-revision != '' && needs.engines.result == 'success') || (inputs.engine-revision == '' && needs.engines.result == 'skipped')) }}
     name: ${{ matrix.label }} · OBS ${{ matrix.obs }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.remaining-matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    env:
+    env: &build_env
       TARGET: ${{ matrix.target }}
       ENGINE_REVISION: ${{ inputs.engine-revision }}
       OBS_CI_LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache && matrix.target == 'linux-x86_64' }}
@@ -453,7 +478,7 @@ jobs:
       ARCHIVE: ${{ format('{0}-{1}-obs{2}-test.{3}', inputs.module, matrix.target, matrix.obs, matrix.extension) }}
       PUBLIC_ARCHIVE: ${{ format('{0}-{1}-obs{2}-test.{3}', inputs.package-name || inputs.module, matrix.target, matrix.obs, matrix.extension) }}
       PYTHONDONTWRITEBYTECODE: "1"
-    steps:
+    steps: &build_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -850,9 +875,35 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  # These aliases use exactly the same producer and verification steps
+  # as the parallel path. No reduced or synthetic baseline build.
+  baseline-engines:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.linux-first }}
+    name: Shared engine · ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.baseline-engines) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env: *engine_env
+    steps: *engine_steps
+
+  baseline:
+    needs: [plan, baseline-engines]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.linux-first && needs.baseline-engines.result == 'success' }}
+    name: ${{ matrix.label }} · OBS ${{ matrix.obs }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.baseline-matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env: *build_env
+    steps: *build_steps
+
   collect:
-    needs: [plan, engines, build]
-    if: ${{ !cancelled() && inputs.collect-qualification && needs.plan.result == 'success' && needs.engines.result == 'success' && needs.build.result == 'success' }}
+    needs: [plan, engines, build, baseline-engines, baseline]
+    if: ${{ !cancelled() && inputs.collect-qualification && needs.plan.result == 'success' && ((inputs.linux-first && needs.baseline-engines.result == 'success' && needs.baseline.result == 'success') || (!inputs.linux-first && needs.baseline-engines.result == 'skipped' && needs.baseline.result == 'skipped')) && ((needs.plan.outputs.has-remaining == 'true' && needs.engines.result == 'success' && needs.build.result == 'success') || (needs.plan.outputs.has-remaining == 'false' && needs.engines.result == 'skipped' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

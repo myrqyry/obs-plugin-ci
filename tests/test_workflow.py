@@ -202,6 +202,113 @@ class Contract(unittest.TestCase):
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Restore verified shared engine"), names.index("Build and verify caller package"))
 
+    def test_linux_first_partitions_exact_selected_matrix(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["linux-first"]["default"], "false")
+        step = self.workflow["jobs"]["plan"]["steps"][0]
+        pin = "a" * 40
+        def run(profile="full", **overrides):
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "output"
+                env = {**os.environ, "PROFILE": profile, "DRIVER": "caller",
+                       "SOURCE_PACKAGE": "false", "GITHUB_OUTPUT": str(output),
+                       "MODULE": "example", "PUBLIC_NAME": "example", "MINIMUM_TESTS": "1",
+                       "ENGINE_REVISION": pin, **overrides}
+                result = subprocess.run(shell_command(step), env=env, capture_output=True)
+                if result.returncode:
+                    return None
+                return dict(line.split("=", 1) for line in output.read_text().splitlines())
+        for profile in ("full", "linux", "linux-obs32"):
+            for first in ("true", "false"):
+                values = run(profile, LINUX_FIRST=first)
+                full = json.loads(values["matrix"])["include"]
+                linux = json.loads(values["baseline-matrix"])["include"]
+                rest = json.loads(values["remaining-matrix"])["include"]
+                self.assertEqual(sorted(full, key=str), sorted(linux + rest, key=str))
+                self.assertEqual(values["has-remaining"], "true" if rest else "false")
+                engines = json.loads(values["engines"])["include"]
+                first_engines = json.loads(values["baseline-engines"])["include"]
+                rest_engines = json.loads(values["remaining-engines"])["include"]
+                self.assertEqual(sorted(engines, key=str), sorted(first_engines + rest_engines, key=str))
+                if first == "true":
+                    self.assertTrue(linux)
+                    self.assertTrue(all(r["target"] == "linux-x86_64" for r in linux))
+                    self.assertTrue(all(r["target"] != "linux-x86_64" for r in rest))
+                    self.assertEqual(len(first_engines), 1)
+                else:
+                    self.assertFalse(linux)
+                    self.assertEqual(full, rest)
+                    self.assertFalse(first_engines)
+        filtered = run(LINUX_FIRST="true", OBS_VERSIONS="33.0.3",
+                       TARGETS="linux-x86_64,windows-x64")
+        self.assertEqual(len(json.loads(filtered["baseline-matrix"])["include"]), 1)
+        self.assertEqual(len(json.loads(filtered["remaining-matrix"])["include"]), 1)
+        self.assertIsNone(run(LINUX_FIRST="true", TARGETS="windows-x64"))
+        self.assertIsNone(run(LINUX_FIRST="true", ENGINE_REVISION=""))
+        self.assertIsNone(run(LINUX_FIRST="maybe"))
+        jobs = self.workflow["jobs"]
+        self.assertEqual(jobs["baseline-engines"]["steps"], jobs["engines"]["steps"])
+        self.assertEqual(jobs["baseline"]["steps"], jobs["build"]["steps"])
+        self.assertEqual(jobs["baseline"]["env"], jobs["build"]["env"])
+        self.assertIn("baseline", jobs["engines"]["needs"])
+        self.assertIn("needs.baseline.result == 'success'", jobs["engines"]["if"])
+        self.assertIn("needs.baseline.result == 'success'", jobs["build"]["if"])
+        self.assertIn("needs.baseline-engines.result == 'success'", jobs["baseline"]["if"])
+        self.assertIn("needs.plan.outputs.has-remaining == 'true'", jobs["build"]["if"])
+        self.assertIn("needs.baseline.result == 'success'", jobs["collect"]["if"])
+        self.assertEqual(jobs["collect"]["env"]["PLANNED_MATRIX"], "${{ needs.plan.outputs.matrix }}")
+
+    def test_linux_first_job_conditions_fail_closed(self):
+        import ast
+        import re
+        jobs = self.workflow["jobs"]
+        # Evaluate the actual restricted boolean/equality expressions, not
+        # a parallel hand-written workflow. This does not emulate Actions.
+        def enabled(job, *, first, pin=True, remaining=True, collect=True,
+                    plan="success", baseline_engines="success", baseline="success",
+                    engines="success", build="success", cancelled=False):
+            expression = jobs[job]["if"].removeprefix("${{").removesuffix("}}").strip()
+            values = {"inputs.linux-first": first, "inputs.engine-revision": "a"*40 if pin else "",
+                      "inputs.collect-qualification": collect, "needs.plan.result": plan,
+                      "needs.plan.outputs.has-remaining": "true" if remaining else "false",
+                      "needs.baseline-engines.result": baseline_engines,
+                      "needs.baseline.result": baseline, "needs.engines.result": engines,
+                      "needs.build.result": build, "cancelled()": cancelled}
+            for key in sorted(values, key=len, reverse=True):
+                expression = expression.replace(key, repr(values[key]))
+            expression = expression.replace("&&", " and ").replace("||", " or ")
+            expression = re.sub(r"!(?!=)", " not ", expression).strip()
+            parsed = ast.parse(expression, mode="eval")
+            self.assertTrue(all(isinstance(node, (ast.Expression, ast.BoolOp, ast.UnaryOp,
+                ast.Compare, ast.Constant, ast.And, ast.Or, ast.Not, ast.Eq, ast.NotEq))
+                for node in ast.walk(parsed)), expression)
+            return eval(compile(parsed, "<workflow condition>", "eval"), {"__builtins__": {}}, {})
+        self.assertTrue(enabled("baseline-engines", first=True))
+        self.assertTrue(enabled("baseline", first=True))
+        for status in ("failure", "cancelled", "skipped"):
+            self.assertFalse(enabled("baseline", first=True, baseline_engines=status))
+            for job in ("engines", "build", "collect"):
+                self.assertFalse(enabled(job, first=True, baseline=status), (job, status))
+            self.assertFalse(enabled("collect", first=True, build=status))
+            self.assertFalse(enabled("collect", first=True, engines=status))
+        for job in ("engines", "build", "collect"):
+            self.assertTrue(enabled(job, first=True))
+            self.assertFalse(enabled(job, first=True, cancelled=True))
+            self.assertFalse(enabled(job, first=True, plan="failure"))
+        self.assertFalse(enabled("engines", first=True, remaining=False))
+        self.assertFalse(enabled("build", first=True, remaining=False, engines="skipped"))
+        self.assertTrue(enabled("collect", first=True, remaining=False, engines="skipped", build="skipped"))
+        self.assertFalse(enabled("collect", first=True, remaining=False, engines="skipped", build="failure"))
+        default = {"first": False, "baseline_engines": "skipped", "baseline": "skipped"}
+        self.assertFalse(enabled("baseline-engines", **default))
+        self.assertFalse(enabled("baseline", **default))
+        for job in ("engines", "build", "collect"):
+            self.assertTrue(enabled(job, **default))
+        self.assertFalse(enabled("engines", **default, pin=False))
+        self.assertTrue(enabled("build", **default, pin=False, engines="skipped"))
+        self.assertFalse(enabled("build", **default, engines="skipped"))
+        self.assertFalse(enabled("collect", **default, collect=False))
+
     def test_compiled_engine_cache_is_opt_in_and_exact(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]
         self.assertEqual(inputs["linux-engine-cache"]["default"], "false")
@@ -260,7 +367,7 @@ class Contract(unittest.TestCase):
         self.assertIsNotNone(self.plan("linux", "caller", COLLECT_QUALIFICATION="true",
                                        ENGINE_REVISION=pin, UPLOAD_ARTIFACTS="true"))
         job = self.workflow["jobs"]["collect"]
-        self.assertEqual(set(job["needs"]), {"plan", "engines", "build"})
+        self.assertEqual(set(job["needs"]), {"plan", "engines", "build", "baseline-engines", "baseline"})
         self.assertIn("needs.build.result == 'success'", job["if"])
         self.assertIn("inputs.collect-qualification", job["if"])
         self.assertEqual(job["runs-on"], "ubuntu-24.04")

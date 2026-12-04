@@ -1239,3 +1239,34 @@ No actionlint binary available; hosted action/service and runner-expression
 qualification still pending. No publication or caller migration. Next
 #16 Linux-first qualification gate design, preserving selected matrix
 coverage and avoiding expensive jobs only on explicit opt-in.
+
+
+## 2026-12-03 — Opt-in Linux-first qualification (#16)
+
+Added linux-first=false default. Pinned caller-only option requires
+at least one selected Linux row. Original plan matrix/engine set and
+package pattern retained; partition Linux rows and their single engine
+producer from remaining rows/engines, preserving coverage and avoiding
+duplicate artifact names. Baseline job definitions share exact original
+steps/env via YAML anchors/aliases (GitHub Actions documentation
+confirms anchors and job if evaluation before matrix expansion).
+Remaining engines and builds require baseline success when enabled.
+Linux-only plan skips empty remaining jobs; collector requires success
+of all scheduled phases, still audits entire original planned matrix.
+Default parallel path remains with explicit skipped baseline guard;
+un-pinned native callers still skip engine jobs. No caller migration.
+
+RED contract lacked linux-first. GREEN 33/33 workflow tests: full,
+Linux-only, OBS32-only, filtered OBS33 selection, invalid/pin/no-Linux
+rejection, disjoint exact partition, shared steps/env, actual job
+condition boolean truth table covering success/failure/cancellation/
+unexpected skip, Linux-only collection and legacy no-engine path.
+8/8 engine bundle, 6/6 qualification (real local collector fixtures),
+5/5 Rust parity, 5/5 workflow audit, static policy zero findings.
+Evidence /tmp/obs-ci-linux-first-*.log. Conditions exercised locally,
+not an Actions scheduler emulator. No hosted pilot or push. Baseline
+job IDs differ; review required checks/external job-ID consumers before
+enabling. Full green runs may have longer critical path; nine non-Linux
+jobs avoided on failed full-profile baseline, not measured CI savings.
+Next #1/#88 catalog and capability negotiation; preserve support and
+existing pins, then #25–29 static ABI and #47 cross-platform tests.
