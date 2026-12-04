@@ -1516,3 +1516,34 @@ pixel/color/audio waveform or A/V synchronization qualification.
 It covers the combined Streaming Media input, not the dedicated
 Streaming Audio provider path. The fixture does not perform
 network I/O; the native process is not a sandbox.
+
+#### Cached-media controls
+
+For the additional controls mode, generate the eight-second fixture
+instead of the four-second fixture above:
+
+```sh
+python3 - "$WORK" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1])
+a=(bytes([64])*32+bytes([192])*32)*64+bytes([128])*2048
+b=(bytes([192])*32+bytes([64])*32)*64+bytes([128])*2048
+(p/"video.yuv").write_bytes(a*120+b*120)
+PY
+ffmpeg -v error -f rawvideo -pixel_format yuv420p -video_size 64x64 -framerate 30 -i "$WORK/video.yuv" -f lavfi -i 'aevalsrc=0.25*sin(2*PI*1000*t)|0.125*sin(2*PI*1000*t):s=48000:d=8' -t 8 -c:v libx264 -preset ultrafast -crf 0 -g 30 -pix_fmt yuv420p -c:a aac -b:a 192k -threads 1 "$WORK/clip.mp4"
+PATH="$WORK/bin:/usr/bin:/bin" TMPDIR="$WORK/tmp" PROBE_MODE=controls timeout -k 2 22 xvfb-run -a "$WORK/wrapper" "$CONFIG" "$OBS_DATA" "$OPENGL" "$FFMPEG" "$FFMPEG_DATA" "$CALLER" "$CALLER_DATA" controls
+```
+
+Require exit zero, WRAPPER_PROBE_PASS, four extractor calls per run
+and no remaining obs-tiktok-* temporary directories. This checks
+playing with initial pixels/audio, paused position within 120ms and
+at most one captured unmuted audio block over 500ms after settling,
+resumed clock/audio, forward seek to 5500ms with position within
+5400–6800ms plus reversed luma pattern and new audio, restart with
+initial pattern/audio and position 200–1799ms, and stopped state
+with no additional captured unmuted audio blocks after settling.
+For the negative control, use a valid eight-second clip with the
+original pattern for all 240 frames; the seek assertion must fail
+even if the reported clock advances. These are bounded observations
+of one synthetic media item, not exhaustive timing, waveform or
+network recovery qualification.

@@ -1966,3 +1966,31 @@ frame delivery, A/V sync, seek/recovery and current caller HEAD
 remain unqualified. Next: choose controlled seek/pause/restart
 cases for cached clip and then opt-in native hosted pilot when
 authorized; preserve prior qualification scope.
+
+## 2026-12-03 — Cached-media controls through real caller
+
+Extended existing specialist cached media probe and test-only
+extractor controls mode; no production module changes. Matching
+OBS32.2.0 system libraries and same retained hosted caller875f6b1.
+Eight-second H264/AAC clip with distinct luma halves reversed after
+4s, keyframes every second. Actual OBS pause/resume/seek/restart/stop
+APIs. Three final positive runs: 8000ms duration, pause delta0 and
+zero new unmuted audio blocks over500ms after250ms settling, resumed
+clock and audio, seek request5500ms from933ms observed5400ms with
+reversed rendered pattern and new audio, restart observed200ms with
+original pattern and new audio, stopped stable after settling.
+Four extractor calls per run (initial resolution and restart);
+weak-reference expiry/normal shutdown and no cached MP4 dirs remain.
+Negative control same duration/audio but missing reversed luma
+pattern: seek clock advanced to6800ms yet seek assertion failed,
+exit1, no success marker. Original 4s positive, wrong-host and
+wrong-size probes rerun and passed their assertions. Warnings-as-
+errors compilation except deprecated data path. Evidence Windows
+streaming-controls-proof. No generic CI gate or caller changes,
+no physical output or actual provider network/extractor, no
+installed plugin modification, no push. Prior SDK receipt drift
+and intermittent broad-trace timeout remain unresolved. No claim
+of precise A/V sync or recovery under faults. Next prioritize
+qualification of a fresh current caller build and shared-engine
+hosted integration after explicit publication authorization, rather
+than indefinitely extending tests against an old retained package.
