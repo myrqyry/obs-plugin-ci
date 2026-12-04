@@ -184,6 +184,37 @@ bundle is an internal test artifact even if plugin artifact upload is disabled.
 Without retry-safe engine artifacts, use a fresh dispatch for full retries of
 the engine-producing jobs.
 
+An additional opt-in, `linux-engine-cache: true`, allows the Linux engine
+producer to reuse a verified compiled executable bundle across runs of the
+same caller repository. It requires a full `engine-revision` and is only
+eligible on GitHub-hosted Linux push or workflow_dispatch runs of the caller's
+default branch. PR, tag, other branch and non-Linux runs compile normally.
+The cache key includes the exact engine revision, target, Cargo.lock digest,
+runner image identity, Rust and Cargo versions, compiler/linker versions,
+OS release and complete dpkg status digest. Missing image identity or
+detected compiler/Cargo configuration overrides disables caching. The
+namespace version must change if the compilation contract changes.
+
+Only the executable and its existing ENGINE.json receipt are cached; no
+Cargo target tree, credentials or source checkout. There are no restore-key
+fallbacks. Exact cache hits pass the existing host/revision/lock/toolchain/
+size/SHA-256 verifier before reuse, then follow the unchanged same-run
+artifact transport. Non-exact, corrupt or unexpected restored bundles fail
+closed; disable the option to rebuild or remove a known bad cache entry
+through normal repository cache management. A cache miss compiles locked
+Rust, packs and verifies the bundle before saving. The checksum receipt is
+not a signature; this optimization trusts the caller's default-branch
+cache writers and the hosted runner image. It does not provide protection
+against a malicious writer able to forge both executable and receipt.
+No sharing across caller repositories is implied.
+
+Local qualification replayed the actual key and compile/verify shell blocks
+with a clean pinned checkout, offline Cargo, simulated cache outputs and
+real executable bytes. The hosted cache restore/save integration and
+Windows/macOS caching are not qualified; Windows/macOS caching is not
+enabled by this option. No existing caller pins are migrated automatically.
+
+
 Caller adapters invoking the shared Linux driver may also opt in with
 `linux-sdk-cache: true` alongside `engine-revision`. This runs the caller's
 dependency hook before computing the fingerprint and stores only the installed

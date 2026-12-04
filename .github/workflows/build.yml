@@ -40,6 +40,10 @@ on:
         description: Optional immutable obs-plugin-ci engine commit for same-run executable reuse (caller driver)
         type: string
         default: ""
+      linux-engine-cache:
+        description: Opt in to verified compiled engine caching on trusted Linux default-branch runs
+        type: boolean
+        default: false
       linux-sdk-cache:
         description: Opt in to exact-environment verified Linux SDK caching (shared caller adapter)
         type: boolean
@@ -111,6 +115,7 @@ jobs:
           MINIMUM_TESTS: ${{ inputs.minimum-tests }}
           ENGINE_REVISION: ${{ inputs.engine-revision }}
           LINUX_SDK_CACHE: ${{ inputs.linux-sdk-cache }}
+          LINUX_ENGINE_CACHE: ${{ inputs.linux-engine-cache }}
           WORKFLOW_AUDIT: ${{ inputs.workflow-audit }}
           VERIFY_SOURCE_PAYLOAD: ${{ inputs.verify-source-payload }}
           RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
@@ -137,6 +142,9 @@ jobs:
           cache = os.environ.get("LINUX_SDK_CACHE", "false")
           if cache not in ("true", "false") or (cache == "true" and not engine):
               raise SystemExit("Linux SDK caching requires a pinned shared engine")
+          engine_cache = os.environ.get("LINUX_ENGINE_CACHE", "false")
+          if engine_cache not in ("true", "false") or (engine_cache == "true" and not engine):
+              raise SystemExit("Linux engine caching requires a pinned shared engine")
           audit, payload = (os.environ.get(k, "false") for k in ("WORKFLOW_AUDIT", "VERIFY_SOURCE_PAYLOAD"))
           if audit not in ("true", "false") or payload not in ("true", "false"):
               raise SystemExit("Invalid verification option")
@@ -302,11 +310,75 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
+      - name: Install pinned engine toolchain
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal
+      - name: Prepare Linux engine cache key
+        id: engine-cache-key
+        if: inputs.linux-engine-cache && runner.os == 'Linux' && runner.environment == 'github-hosted' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib, re, subprocess
+          def cmd(*args):
+              return subprocess.check_output(args, text=True).strip()
+          def digest(path):
+              with open(path, "rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          image_os, image_version = (os.environ.get(k, "") for k in ("ImageOS", "ImageVersion"))
+          if not image_os or not image_version:
+              print("No hosted runner image identity; compiling without a cache")
+              raise SystemExit(0)
+          revision = os.environ["ENGINE_REVISION"]
+          if not re.fullmatch(r"[a-f0-9]{40}", revision) or cmd("git", "rev-parse", "HEAD") != revision:
+              raise SystemExit("Engine checkout revision mismatch")
+          if cmd("git", "status", "--porcelain"):
+              raise SystemExit("Engine cache requires a clean checkout")
+          # Unmodeled user toolchain overrides must not reuse a bundle.
+          overrides = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER",
+                       "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET", "CC", "CXX", "CFLAGS",
+                       "CXXFLAGS", "LDFLAGS")
+          if any(os.environ.get(k) for k in overrides) or any(
+              k.startswith(("CARGO_TARGET_", "CARGO_PROFILE_", "CARGO_BUILD_RUST")) for k in os.environ
+          ):
+              print("Custom compiler environment; compiling without a cache")
+              raise SystemExit(0)
+          cargo_home = pathlib.Path(os.environ.get("CARGO_HOME", pathlib.Path.home() / ".cargo"))
+          candidates = [cargo_home / name for name in ("config", "config.toml")]
+          for parent in (pathlib.Path.cwd(), *pathlib.Path.cwd().parents):
+              candidates.extend(parent / ".cargo" / name for name in ("config", "config.toml"))
+          if any(p.exists() for p in candidates):
+              print("Cargo configuration override; compiling without a cache")
+              raise SystemExit(0)
+          identity = {"revision": revision, "target": os.environ["TARGET"],
+                      "image_os": image_os, "image_version": image_version,
+                      "lock": digest("Cargo.lock"), "rustc": cmd("rustc", "+1.93.1", "-vV"),
+                      "cargo": cmd("cargo", "+1.93.1", "-V"),
+                      "cc": cmd("/usr/bin/cc", "--version"),
+                      "ld": cmd("/usr/bin/ld", "--version"),
+                      "package_db": digest("/var/lib/dpkg/status"),
+                      "os_release": digest("/etc/os-release")}
+          key = "obs-ci-engine-linux-v1-" + hashlib.sha256(
+              json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+              stream.write("key=" + key + "\n")
+          print("Engine cache identity:", key)
+          PYTHON
+      - name: Restore exact Linux engine bundle
+        id: engine-cache-restore
+        if: steps.engine-cache-key.outputs.key != ''
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/engine-bundle
+          key: ${{ steps.engine-cache-key.outputs.key }}
       - name: Compile and bundle pinned engine
         shell: bash
         env:
           RETRY_ENGINE: ${{ inputs.retry-safe-engine-artifacts }}
           COLLECT_QUALIFICATION: ${{ inputs.collect-qualification }}
+          CACHE_KEY: ${{ steps.engine-cache-key.outputs.key }}
+          CACHE_HIT: ${{ steps.engine-cache-restore.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.engine-cache-restore.outputs.cache-matched-key }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$ENGINE_REVISION"
@@ -317,12 +389,31 @@ jobs:
           if [[ "$RETRY_ENGINE" == true ]]; then
             python scripts/engine_bundle.py select --help >/dev/null
           fi
-          rustup toolchain install 1.93.1 --profile minimal
+          if [[ "${CACHE_HIT:-}" == true ]]; then
+            test -n "${CACHE_KEY:-}"
+            test "${CACHE_MATCHED_KEY:-}" = "$CACHE_KEY"
+            python scripts/engine_bundle.py verify --target "$TARGET" --revision "$ENGINE_REVISION" \
+              --directory "$RUNNER_TEMP/engine-bundle"
+            echo "Reused verified exact engine bundle"
+            exit 0
+          fi
+          if [[ -n "${CACHE_MATCHED_KEY:-}" || -e "$RUNNER_TEMP/engine-bundle" || -L "$RUNNER_TEMP/engine-bundle" ]]; then
+            echo "Unexpected non-exact or preexisting engine bundle; refusing reuse" >&2
+            exit 1
+          fi
           cargo +1.93.1 build --release --locked
           binary=target/release/obs-ci
           if [[ "$TARGET" == windows-x64 ]]; then binary+=.exe; fi
           python scripts/engine_bundle.py pack --target "$TARGET" --revision "$ENGINE_REVISION" \
             --binary "$binary" --directory "$RUNNER_TEMP/engine-bundle"
+          python scripts/engine_bundle.py verify --target "$TARGET" --revision "$ENGINE_REVISION" \
+            --directory "$RUNNER_TEMP/engine-bundle"
+      - name: Save verified Linux engine bundle
+        if: steps.engine-cache-key.outputs.key != '' && steps.engine-cache-restore.outputs.cache-matched-key == '' && steps.engine-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/engine-bundle
+          key: ${{ steps.engine-cache-key.outputs.key }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: ${{ !inputs.retry-safe-engine-artifacts }}
         with:

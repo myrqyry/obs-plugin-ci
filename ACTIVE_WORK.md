@@ -1207,3 +1207,35 @@ Still need non-open discovery operations, directory/search resolution
 and clean-runner closure comparisons for a safe scoped key.
 Recommend advancing compiled engine cache (#14) next while preserving
 this research; no push or caller migration.
+
+
+## 2026-12-03 — Opt-in compiled Linux engine bundle cache (#14)
+
+Added linux-engine-cache=false default; plan requires pinned caller
+engine. Cache eligible only GitHub-hosted Linux default-branch push/
+workflow_dispatch. Key v1 binds exact revision, target, lock, image
+identity, Rust/Cargo, compiler/linker versions, OS/dpkg hashes; clean
+checkout required, missing image/recognized Cargo or compiler override
+skips cache. Only engine-bundle executable/receipt, exact restore no
+fallback, verify before reuse or save, unchanged same-run artifact
+transport. Reject corrupt/non-exact/preexisting bundle; disable cache
+for cold recovery. Cache trust remains caller default-branch writers
+and hosted image; receipt not cryptographic provenance. No cross-repo
+cache, no Windows/macOS cache, no caller migrations.
+
+RED contract missing opt-in. GREEN 31/31 workflow contracts, 8/8 engine
+bundle tests including key stability/image drift/override/dirty refusal,
+actual warm hit with cargo sentinel, corruption/partial/missing and
+preexisting refusal, 5/5 workflow audit, static policy zero findings.
+Actual clean pinned b81b72f checkout in Linux tmpfs:
+  /dev/shm/obs-ci-engine-cache-proof.ROgYTn
+Executed exact new workflow key + compile/verify blocks, offline Rust
+1.93.1, synthetic image and cache outputs, 8.071s cold release compile/
+pack/verify, 0.033s warm verify, 0.053s key, 2938638 bundle bytes.
+Identical cold/warm executable, warm --version succeeded. Not a hosted
+cache benchmark, no network transfer measured. Windows evidence folder
+engine-cache-proof contains logs, receipt and measurements with checksums.
+No actionlint binary available; hosted action/service and runner-expression
+qualification still pending. No publication or caller migration. Next
+#16 Linux-first qualification gate design, preserving selected matrix
+coverage and avoiding expensive jobs only on explicit opt-in.

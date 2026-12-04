@@ -184,6 +184,94 @@ class EngineBundle(unittest.TestCase):
             self.assertEqual(Path(result.strip()), (bundle / EXE.name).resolve())
             self.assertTrue(Path(result.strip()).samefile(bundle / EXE.name))
 
+    @unittest.skipUnless(platform.system() == "Linux", "Linux cross-run engine cache")
+    def test_engine_cache_hit_verifies_before_reuse_and_skips_cargo(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        step = next(s for s in workflow["jobs"]["engines"]["steps"]
+                    if s.get("name") == "Compile and bundle pinned engine")
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        key = "obs-ci-engine-linux-v1-" + "a" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "original"
+            subprocess.run([sys.executable, str(SCRIPT), "pack", "--target", TARGET,
+                            "--revision", revision, "--binary", str(EXE),
+                            "--directory", str(original)], check=True)
+            # A warm hit must never invoke cargo. Deliberately make it fail.
+            fake = root / "bin"
+            fake.mkdir()
+            cargo = fake / "cargo"
+            cargo.write_text('#!/bin/sh\necho unexpected-cargo >&2\nexit 97\n')
+            cargo.chmod(0o755)
+            for mode in ("hit", "tampered", "partial", "missing", "preexisting"):
+                work = root / mode
+                work.mkdir()
+                directory = work / "engine-bundle"
+                if mode != "missing":
+                    shutil.copytree(original, directory)
+                if mode == "tampered":
+                    (directory / EXE.name).write_bytes(b"corruption")
+                matched = key if mode != "partial" else key + "-other"
+                hit = "true" if mode in ("hit", "tampered", "missing") else "false"
+                if mode == "preexisting":
+                    matched = ""
+                env = {**os.environ, "TARGET": TARGET, "ENGINE_REVISION": revision,
+                       "RUNNER_TEMP": str(work), "RETRY_ENGINE": "false",
+                       "COLLECT_QUALIFICATION": "false", "CACHE_KEY": key,
+                       "CACHE_HIT": hit, "CACHE_MATCHED_KEY": matched,
+                       "PATH": str(fake) + os.pathsep + os.environ["PATH"]}
+                run = subprocess.run(["bash", "-c", step["run"]], cwd=ROOT, env=env,
+                                     capture_output=True, text=True)
+                self.assertNotIn("unexpected-cargo", run.stderr)
+                if mode == "hit":
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertIn("Reused verified exact engine bundle", run.stdout)
+                    self.assertEqual((directory / EXE.name).read_bytes(), EXE.read_bytes())
+                    self.assertEqual(subprocess.run([str(directory / EXE.name), "--version"],
+                                                     capture_output=True).returncode, 0)
+                else:
+                    self.assertNotEqual(run.returncode, 0, mode)
+                    self.assertNotIn("Reused verified", run.stdout)
+
+    @unittest.skipUnless(platform.system() == "Linux", "Linux engine cache identity")
+    def test_engine_cache_key_changes_with_image_and_refuses_overrides(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        step = next(s for s in workflow["jobs"]["engines"]["steps"]
+                    if s.get("name") == "Prepare Linux engine cache key")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean = root / "engine"
+            clean.mkdir()
+            shutil.copyfile(ROOT / "Cargo.lock", clean / "Cargo.lock")
+            subprocess.run(["git", "init", "-q", str(clean)], check=True)
+            subprocess.run(["git", "-C", str(clean), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(clean), "-c", "user.name=Fixture",
+                            "-c", "user.email=fixture@example.invalid", "commit",
+                            "-qm", "Fixture lock"], check=True)
+            revision = subprocess.check_output(["git", "-C", str(clean), "rev-parse", "HEAD"], text=True).strip()
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("CARGO_", "RUSTFLAGS", "RUSTC", "CC", "CXX", "CFLAGS", "LDFLAGS"))}
+            env.update(TARGET=TARGET, ENGINE_REVISION=revision, ImageOS="ubuntu24",
+                       ImageVersion="test-image-1", CARGO_HOME=str(root / "cargo-home"),
+                       GITHUB_OUTPUT=str(root / "output"))
+            def run(**extra):
+                output = root / "output"
+                output.write_text("")
+                result = subprocess.run(["bash", "-c", step["run"]], cwd=clean,
+                                        env={**env, **extra}, capture_output=True, text=True)
+                return result, output.read_text()
+            first, a = run()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertRegex(a, r"^key=obs-ci-engine-linux-v1-[0-9a-f]{64}\n$")
+            self.assertEqual(run()[1], a)
+            self.assertNotEqual(run(ImageVersion="test-image-2")[1], a)
+            for overrides in ({"ImageVersion": ""}, {"RUSTFLAGS": "-C opt-level=0"},
+                              {"CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": "clang"}):
+                result, output = run(**overrides)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output, "")
+            (clean / "untracked").write_text("dirty")
+            self.assertNotEqual(run()[0].returncode, 0)
+
     def test_transport_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

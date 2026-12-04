@@ -202,6 +202,33 @@ class Contract(unittest.TestCase):
         names = [s.get("name") for s in self.steps]
         self.assertLess(names.index("Restore verified shared engine"), names.index("Build and verify caller package"))
 
+    def test_compiled_engine_cache_is_opt_in_and_exact(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["linux-engine-cache"]["default"], "false")
+        pin = "a" * 40
+        self.assertIsNone(self.plan("linux", "caller", LINUX_ENGINE_CACHE="true"))
+        self.assertIsNotNone(self.plan("linux", "caller", LINUX_ENGINE_CACHE="true", ENGINE_REVISION=pin))
+        self.assertIsNone(self.plan("linux", "caller", LINUX_ENGINE_CACHE="maybe", ENGINE_REVISION=pin))
+        steps = {s.get("name"): s for s in self.workflow["jobs"]["engines"]["steps"]}
+        key = steps["Prepare Linux engine cache key"]
+        for condition in ("inputs.linux-engine-cache", "runner.os == 'Linux'", "github.event_name == 'push'",
+                          "github.event_name == 'workflow_dispatch'", "github.event.repository.default_branch"):
+            self.assertIn(condition, key["if"])
+        restore = steps["Restore exact Linux engine bundle"]
+        self.assertNotIn("restore-keys", restore["with"])
+        self.assertEqual(restore["with"]["path"], "${{ runner.temp }}/engine-bundle")
+        self.assertEqual(restore["with"]["key"], "${{ steps.engine-cache-key.outputs.key }}")
+        compile = steps["Compile and bundle pinned engine"]["run"]
+        self.assertIn("engine_bundle.py verify", compile)
+        self.assertIn("cargo +1.93.1 build --release --locked", compile)
+        self.assertIn("CACHE_MATCHED_KEY", compile)
+        save = steps["Save verified Linux engine bundle"]
+        self.assertIn("cache-matched-key == ''", save["if"])
+        self.assertEqual(save["with"], restore["with"])
+        names = list(steps)
+        self.assertLess(names.index("Restore exact Linux engine bundle"), names.index("Compile and bundle pinned engine"))
+        self.assertLess(names.index("Compile and bundle pinned engine"), names.index("Save verified Linux engine bundle"))
+
     def test_retry_engine_and_cache_recovery_are_opt_in(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]
         for name in ("retry-safe-engine-artifacts", "linux-sdk-cache-recovery"):
