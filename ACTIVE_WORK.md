@@ -1411,3 +1411,38 @@ audit and static policy checks passed (local). Evidence
 No install, hosted run, push, or caller migration.
 Next PE and Mach-O extended static reporting; cross-platform CTest
 parity remains separate.
+
+
+## 2026-12-03 — Windows PE import evidence and opt-in debug CRT policy (#25–29)
+
+Added inspect-pe-abi and inspect-pe-abi-v1 capability, separate schema-1
+report with unchanged module receipt; ordinary imports by normalized DLL,
+named symbol + hint or ordinal-only, recognized runtime/debug CRT DLLs,
+subsystem version, explicit delay-import-directory presence. Bounded
+file-backed RVA traversal (4096 descriptors, 250k imports, 32 MiB
+accounted strings), terminating descriptors/thunks required, independent
+library set and import count compared with existing parser. Not a bound
+on all parser allocations. Optional --deny-debug-crt rejects recognized
+Microsoft debug runtime families and any delay-import directory because
+delay imports are not decoded yet. No default gate, no signature,
+transitive resolution or Windows runtime qualification.
+
+RED real clang x64 Windows/MSVC COFF + pinned Rust lld linked fixture
+missing command. GREEN named/hint and ordinal imports, case-normalized
+debug DLL, deny rejection, truncated ordinary directory rejection,
+advertised delay-directory report and fail-closed policy, runtime DLL
+name unit cases. Native Windows fixture extended for future hosted run.
+No new compiler installed. Retained Streaming Media Source OBS32.2.0
+and OBS33.0.3 Windows CI packages inspected under actual module identity
+obs-streaming-media (not public artifact name). Each has 1063 unique
+imports and 14 direct DLLs, exact name/hint/ordinal/DLL agreement with
+llvm-readobj-18, seven recognized release runtime/API-set libraries,
+no recognized debug CRT, no delay directory, opt-in policy passed.
+Reports saved to Windows elf-abi-proof/pe-abi, checksummed; no source
+artifact changes or DLL execution. Local 34 Rust tests, 5 parity,
+6 qualification, 9 engine bundle, 34 workflow, 5 workflow audit,
+fmt/clippy/build locked offline Rust1.93.1, static policy clean.
+Logs /tmp/obs-ci-pe-*.log. No hosted run, install, push or migration.
+Next extended Mach-O inspection and universal-slice handling; delay
+imports need a separate bounded parser before enabling a complete
+debug CRT gate. Cross-platform CTest parity remains separate.

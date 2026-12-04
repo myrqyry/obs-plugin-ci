@@ -672,3 +672,240 @@ pub fn check_elf_versions(
         observed_maxima: maxima,
     })
 }
+
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+struct PeImport {
+    dll: String,
+    name: Option<String>,
+    hint: Option<u16>,
+    ordinal: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct PeAbiReport {
+    schema: u32,
+    runtime_qualified: bool,
+    module: ModuleReceipt,
+    imports: Vec<PeImport>,
+    debug_crt_libraries: BTreeSet<String>,
+    runtime_libraries: BTreeSet<String>,
+    delay_imports_present: bool,
+    debug_crt_policy_enforced: bool,
+    subsystem_version: [u16; 2],
+}
+
+fn crt_library(name: &str) -> (bool, bool) {
+    let Some(stem) = name.strip_suffix(".dll") else {
+        return (false, false);
+    };
+    if stem == "ucrtbased" {
+        return (true, true);
+    }
+    if matches!(stem, "ucrtbase" | "msvcrt") || stem.starts_with("api-ms-win-crt-") {
+        return (true, false);
+    }
+    for prefix in ["msvcr", "msvcp", "vcruntime", "concrt", "vcomp"] {
+        if let Some(suffix) = stem
+            .strip_prefix(prefix)
+            .filter(|suffix| suffix.as_bytes().first().is_some_and(u8::is_ascii_digit))
+        {
+            let numeric = suffix.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_');
+            return (true, numeric == "d" || numeric.starts_with("d_"));
+        }
+    }
+    (false, false)
+}
+
+// Return only file-backed section bytes, refusing overlapping RVA mappings.
+fn pe_rva<'a>(bytes: &'a [u8], binary: &pe::PE<'_>, rva: u32) -> Result<&'a [u8]> {
+    let mut result = None;
+    for section in &binary.sections {
+        let Some(delta) = rva.checked_sub(section.virtual_address) else {
+            continue;
+        };
+        if delta >= section.size_of_raw_data {
+            continue;
+        }
+        let start = u64::from(section.pointer_to_raw_data) + u64::from(delta);
+        let end = u64::from(section.pointer_to_raw_data) + u64::from(section.size_of_raw_data);
+        let data = bytes
+            .get(usize::try_from(start)?..usize::try_from(end)?)
+            .ok_or("PE RVA outside file")?;
+        if result.replace(data).is_some() {
+            return Err("Ambiguous PE RVA mapping".into());
+        }
+    }
+    result.ok_or_else(|| "PE RVA is not file-backed".into())
+}
+
+fn pe_string(bytes: &[u8]) -> Result<&str> {
+    let end = bytes
+        .iter()
+        .take(4097)
+        .position(|b| *b == 0)
+        .ok_or("Unterminated or excessive PE import string")?;
+    let text = std::str::from_utf8(&bytes[..end])?;
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("Invalid PE import string".into());
+    }
+    Ok(text)
+}
+
+pub fn inspect_pe_abi(
+    path: &Path,
+    module: &str,
+    obs: &str,
+    deny_debug_crt: bool,
+) -> Result<PeAbiReport> {
+    let (archive, module_path, bytes) = capture_module(path, module, "windows-x64", obs)?;
+    let receipt = inspect_bytes(archive, module_path, &bytes, "windows-x64")?;
+    let binary = pe::PE::parse(&bytes)?;
+    let optional = binary
+        .header
+        .optional_header
+        .as_ref()
+        .ok_or("Missing PE optional header")?;
+    let directories = &optional.data_directories;
+    let delay_imports_present = directories.get_delay_import_descriptor().is_some();
+    if deny_debug_crt && delay_imports_present {
+        return Err("Cannot enforce debug CRT policy: delay imports are not inspected".into());
+    }
+    let mut imports = BTreeSet::new();
+    let mut libraries = BTreeSet::new();
+    let mut string_budget = 32 * 1024 * 1024usize;
+    let mut count = 0usize;
+    if let Some(directory) = directories.get_import_table() {
+        let table = pe_rva(&bytes, &binary, directory.virtual_address)?;
+        let table = table
+            .get(..directory.size as usize)
+            .ok_or("Truncated PE import directory")?;
+        let mut terminated = false;
+        for descriptor in table.chunks_exact(20).take(4097) {
+            if descriptor.iter().all(|b| *b == 0) {
+                terminated = true;
+                break;
+            }
+            let word = |i: usize| u32::from_le_bytes(descriptor[i..i + 4].try_into().unwrap());
+            let lookup = word(0);
+            let name = word(12);
+            let iat = word(16);
+            if name == 0 || iat == 0 {
+                return Err("Invalid PE import descriptor".into());
+            }
+            let dll = pe_string(pe_rva(&bytes, &binary, name)?)?.to_ascii_lowercase();
+            if dll.contains(['/', '\\', ':']) {
+                return Err("Invalid PE import DLL name".into());
+            }
+            libraries.insert(dll.clone());
+            let thunks = pe_rva(&bytes, &binary, if lookup == 0 { iat } else { lookup })?;
+            let mut end = false;
+            for thunk in thunks.chunks_exact(8) {
+                let value = u64::from_le_bytes(thunk.try_into().unwrap());
+                if value == 0 {
+                    end = true;
+                    break;
+                }
+                count += 1;
+                if count > 250_000 {
+                    return Err("PE import count limit exceeded".into());
+                }
+                let (name, hint, ordinal) = if value & (1 << 63) != 0 {
+                    if value & !(1u64 << 63 | 0xffff) != 0 {
+                        return Err("Invalid PE ordinal thunk".into());
+                    }
+                    (None, None, Some(value as u16))
+                } else {
+                    let entry = pe_rva(&bytes, &binary, u32::try_from(value)?)?;
+                    let hint = u16::from_le_bytes(
+                        entry
+                            .get(..2)
+                            .ok_or("Truncated PE import hint")?
+                            .try_into()
+                            .unwrap(),
+                    );
+                    let name = pe_string(&entry[2..])?;
+                    (Some(name.to_owned()), Some(hint), None)
+                };
+                string_budget = string_budget
+                    .checked_sub(dll.len() + name.as_ref().map_or(0, String::len))
+                    .ok_or("PE import string budget exceeded")?;
+                imports.insert(PeImport {
+                    dll: dll.clone(),
+                    name,
+                    hint,
+                    ordinal,
+                });
+            }
+            if !end {
+                return Err("Unterminated PE import lookup table".into());
+            }
+        }
+        if !terminated {
+            return Err("Unterminated or excessive PE import directory".into());
+        }
+    }
+    let parsed_libraries: BTreeSet<_> = receipt
+        .linked_libraries
+        .iter()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    if libraries != parsed_libraries || count != binary.imports.len() {
+        return Err("PE import table disagrees with module inspection".into());
+    }
+    let runtime_libraries = libraries
+        .iter()
+        .filter(|n| crt_library(n).0)
+        .cloned()
+        .collect();
+    let debug_crt_libraries: BTreeSet<_> = libraries
+        .iter()
+        .filter(|n| crt_library(n).1)
+        .cloned()
+        .collect();
+    if deny_debug_crt && !debug_crt_libraries.is_empty() {
+        return Err(format!("PE debug CRT policy failed: {:?}", debug_crt_libraries).into());
+    }
+    Ok(PeAbiReport {
+        schema: 1,
+        runtime_qualified: false,
+        module: receipt,
+        imports: imports.into_iter().collect(),
+        debug_crt_libraries,
+        runtime_libraries,
+        delay_imports_present,
+        debug_crt_policy_enforced: deny_debug_crt,
+        subsystem_version: [
+            optional.windows_fields.major_subsystem_version,
+            optional.windows_fields.minor_subsystem_version,
+        ],
+    })
+}
+
+#[cfg(test)]
+mod pe_runtime_tests {
+    use super::crt_library;
+    #[test]
+    fn recognized_crt_names() {
+        for name in [
+            "ucrtbased.dll",
+            "msvcr120d.dll",
+            "msvcp140d.dll",
+            "vcruntime140_1d.dll",
+            "msvcp140d_atomic_wait.dll",
+            "concrt140d.dll",
+            "vcomp140d.dll",
+        ] {
+            assert_eq!(crt_library(name), (true, true), "{name}");
+        }
+        for name in [
+            "ucrtbase.dll",
+            "msvcrt.dll",
+            "msvcp140.dll",
+            "vcruntime140_1.dll",
+            "api-ms-win-crt-runtime-l1-1-0.dll",
+        ] {
+            assert_eq!(crt_library(name), (true, false), "{name}");
+        }
+        assert_eq!(crt_library("kernel32.dll"), (false, false));
+    }
+}

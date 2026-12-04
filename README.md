@@ -594,6 +594,28 @@ library availability, actual loadability, or an OS compatibility floor.
 No default ceilings are imposed. Example numbers are not recommended
 deployment baselines. Advertised capability: check-elf-versions-v1.
 
+For direct Windows x64 PE import evidence:
+
+    obs-ci inspect-pe-abi /path/to/plugin-test.zip --module obs-streaming-media --obs-version 32.2.0 --deny-debug-crt
+
+The separate schema-1 report embeds the unchanged module receipt and
+reports ordinary imported DLLs (case-normalized), names and hints or
+ordinal-only imports, recognized Microsoft runtime DLLs, recognized
+debug CRT DLLs and the PE subsystem version. Ordinary import descriptors
+and thunks must be file-backed, bounded and terminated; the descriptor
+library set and import count must agree with existing module inspection.
+The added traversal limits 4096 descriptors, 250,000 imports and 32 MiB
+of accounted import strings; these are not bounds on all parser
+allocations. Delay-load directory presence is explicitly reported, but
+its contents are not yet parsed. Optional --deny-debug-crt fails closed
+on delay-load presence or recognized debug CRT names (ucrtbased and
+debug variants of numbered msvcr/msvcp/vcruntime/concrt/vcomp families).
+Without this flag, the report is diagnostic only. This is not exhaustive
+CRT detection, dependency resolution, OS compatibility, Authenticode
+verification or a runtime load test. No default CI behavior changes.
+Advertised capability: inspect-pe-abi-v1.
+
+
 
 
 

@@ -470,6 +470,18 @@ fn inspect_real_compiled_module_and_reject_missing_export() {
             let receipt: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
             assert_eq!(receipt["format"], expected_format);
             assert_eq!(receipt["required_exports"].as_array().unwrap().len(), 3);
+            if target == "windows-x64" {
+                let extended = cli()
+                    .arg("inspect-pe-abi")
+                    .arg(&archive)
+                    .args(["--module", "example", "--obs-version", "32.2.0"])
+                    .output()
+                    .unwrap();
+                assert!(extended.status.success(), "{extended:?}");
+                let report: serde_json::Value = serde_json::from_slice(&extended.stdout).unwrap();
+                assert_eq!(report["module"], receipt);
+                assert_eq!(report["runtime_qualified"], false);
+            }
             if target.starts_with("macos-") {
                 let wrong = if target == "macos-arm64" {
                     "macos-x86_64"
@@ -1259,4 +1271,166 @@ unsigned obs_module_ver(void) { return 1; }
         .unwrap();
     assert!(!bad.status.success());
     assert!(bad.stdout.is_empty());
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn pe_abi_named_and_ordinal_imports_debug_crt_policy() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let clang = Command::new("clang").arg("--version").output();
+    if !clang.is_ok_and(|r| r.status.success()) {
+        eprintln!("PE cross-link fixture skipped: clang unavailable");
+        return;
+    }
+    let sysroot = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()
+        .unwrap();
+    let lld = std::path::PathBuf::from(String::from_utf8(sysroot.stdout).unwrap().trim())
+        .join("lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld");
+    if !lld.is_file() {
+        eprintln!("PE cross-link fixture skipped: rust-lld unavailable");
+        return;
+    }
+    fs::write(
+        root.join("provider.c"),
+        "int named(void){return 7;} int ordinal_only(void){return 8;}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("provider.def"),
+        "LIBRARY VCRUNTIME140D.dll\nEXPORTS\n named @1\n ordinal_only @7 NONAME\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("module.c"),
+        r#"
+__declspec(dllimport) int named(void);
+__declspec(dllimport) int ordinal_only(void);
+__declspec(dllexport) int obs_module_load(void) { return named()+ordinal_only(); }
+__declspec(dllexport) void obs_module_set_pointer(void *p) {}
+__declspec(dllexport) unsigned obs_module_ver(void) { return 1; }
+"#,
+    )
+    .unwrap();
+    for source in ["provider", "module"] {
+        let result = Command::new("clang")
+            .current_dir(root)
+            .args([
+                "--target=x86_64-pc-windows-msvc",
+                "-c",
+                &format!("{source}.c"),
+                "-o",
+                &format!("{source}.obj"),
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    for args in [
+        vec![
+            "/dll",
+            "/noentry",
+            "/nodefaultlib",
+            "/out:VCRUNTIME140D.dll",
+            "/implib:provider.lib",
+            "/def:provider.def",
+            "provider.obj",
+        ],
+        vec![
+            "/dll",
+            "/noentry",
+            "/nodefaultlib",
+            "/out:example.dll",
+            "module.obj",
+            "provider.lib",
+        ],
+    ] {
+        let result = Command::new(&lld)
+            .current_dir(root)
+            .args(["-flavor", "link"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    let archive = root.join("example-test.zip");
+    let package = |bytes: &[u8]| {
+        let mut z = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        z.start_file(
+            "example/bin/64bit/example.dll",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        z.write_all(bytes).unwrap();
+        z.finish().unwrap();
+        write_manifest(&archive);
+    };
+    let bytes = fs::read(root.join("example.dll")).unwrap();
+    package(&bytes);
+    let inspect = |deny: bool| {
+        let mut cmd = cli();
+        cmd.arg("inspect-pe-abi").arg(&archive).args([
+            "--module",
+            "example",
+            "--obs-version",
+            "32.2.0",
+        ]);
+        if deny {
+            cmd.arg("--deny-debug-crt");
+        }
+        cmd.output().unwrap()
+    };
+    let result = inspect(false);
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["runtime_qualified"], false);
+    assert_eq!(
+        report["debug_crt_libraries"],
+        serde_json::json!(["vcruntime140d.dll"])
+    );
+    assert_eq!(report["delay_imports_present"], false);
+    let imports = report["imports"].as_array().unwrap();
+    assert_eq!(imports.len(), 2);
+    assert!(
+        imports
+            .iter()
+            .any(|i| i["name"] == "named" && i["hint"] == 1 && i["ordinal"].is_null())
+    );
+    assert!(
+        imports
+            .iter()
+            .any(|i| i["ordinal"] == 7 && i["name"].is_null() && i["hint"].is_null())
+    );
+    let denied = inspect(true);
+    assert!(!denied.status.success());
+    assert!(denied.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("vcruntime140d.dll"));
+    // The declared directory size must include the terminating descriptor.
+    let mut truncated = bytes.clone();
+    let header = goblin::pe::PE::parse(&bytes).unwrap();
+    let offset = header.header.dos_header.pe_pointer as usize + 24 + 112 + 8;
+    truncated[offset + 4..offset + 8].copy_from_slice(&20u32.to_le_bytes());
+    package(&truncated);
+    let bad = inspect(false);
+    assert!(!bad.status.success());
+    assert!(bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("import directory"));
+    // An advertised delay-load directory cannot pass a complete CRT policy.
+    let mut delayed = bytes.clone();
+    let header = goblin::pe::PE::parse(&bytes).unwrap();
+    let opt = header.header.optional_header.unwrap();
+    let offset = header.header.dos_header.pe_pointer as usize + 24 + 112 + 13 * 8;
+    assert!(opt.data_directories.get_delay_import_descriptor().is_none());
+    delayed[offset..offset + 4].copy_from_slice(&0x2000u32.to_le_bytes());
+    delayed[offset + 4..offset + 8].copy_from_slice(&32u32.to_le_bytes());
+    package(&delayed);
+    let result = inspect(false);
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["delay_imports_present"], true);
+    let denied = inspect(true);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("delay"));
 }

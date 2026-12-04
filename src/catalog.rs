@@ -42,6 +42,7 @@ const CAPABILITIES: &[&str] = &[
     "compare-elf-providers-v1",
     "inspect-elf-abi-v1",
     "inspect-module-v1",
+    "inspect-pe-abi-v1",
     "matrix-plan-v1",
     "sdk-fingerprint-diff-v1",
     "sdk-fingerprint-v1",

@@ -141,6 +141,16 @@ enum Command {
         #[arg(long)]
         obs_version: String,
     },
+    /// Inspect direct Windows PE imports and optionally reject recognized debug CRT dependencies.
+    InspectPeAbi {
+        archive: PathBuf,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        obs_version: String,
+        #[arg(long)]
+        deny_debug_crt: bool,
+    },
     /// Inspect Linux ELF imports, version requirements and library search paths.
     InspectElfAbi {
         archive: PathBuf,
@@ -341,6 +351,22 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
                     &module,
                     &target,
                     &obs_version
+                )?)?
+            );
+        }
+        Command::InspectPeAbi {
+            archive,
+            module,
+            obs_version,
+            deny_debug_crt,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&native::inspect_pe_abi(
+                    &archive,
+                    &module,
+                    &obs_version,
+                    deny_debug_crt
                 )?)?
             );
         }
