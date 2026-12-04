@@ -850,6 +850,42 @@ signals precede plugin teardown; the worker must also exit normally
 after shutdown. Only run explicitly trusted modules and plans, since
 create/update/property callbacks execute native plugin code.
 
+For an opt-in repeated lifecycle allocation-balance probe, add a
+`"repeat"` object to the same lifecycle plan, for example:
+
+```json
+"repeat": {"warmup": 4, "iterations": 64, "max_allocation_growth": 0}
+```
+
+The worker initializes software OpenGL (64x64) and audio so libobs
+can synchronize its media threads and destruction queue. It executes
+all lifecycle cases on every warmup and measured iteration, including
+reference expiry and destruction-signal checks. After releasing all
+objects and weak references, it waits for a destruction-queue pass
+that reports no additional work (bounded to 16 passes). The last
+warmup's process-wide libobs bnum_allocs count is the baseline.
+Each measured count must not exceed baseline plus the explicitly
+chosen allowance. A successful receipt records warmup counts,
+measured counts, peak/final net growth, completed objects and the
+graphics module digest; cases describe the final completed iteration.
+The bounds are 1–16 warmups, 2–128 measured iterations, 0–10000
+allowed growth and at most 512 total object lifecycles. The usual
+worker deadline still applies. The SDK OpenGL/data layout required by
+the video probe is also required here. No physical devices or normal
+OBS profile are used by the harness.
+
+This checks net outstanding OBS-allocator allocation counts, not
+bytes, general malloc/new allocations, GPU/OS resources, or a proof
+that no memory leaks exist. Warmup leaks and offsetting allocations
+can escape detection; global caches and asynchronous plugin activity
+can affect counts. Use a controlled synchronous non-video fixture,
+explicit allowance and sanitizer/allocator instrumentation where
+stronger evidence is needed. A zero allowance is not a universal
+plugin requirement. The separate fixture build with
+REGISTRY_LEAK_ALLOC intentionally leaks one bmalloc allocation per
+destroyed object solely to verify rejection in a disposable worker.
+
+
 For deterministic post-filter audio capture, use `--audio-plan`
 instead of --lifecycle-plan. It initializes isolated libobs audio at
 48 kHz stereo, creates a newly registered audio-only input and filter

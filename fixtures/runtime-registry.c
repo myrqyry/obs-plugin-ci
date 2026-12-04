@@ -1,6 +1,7 @@
 // Real registration fixture, deliberately no graphics/frontend or device I/O.
 #include <obs-module.h>
 #include <stdlib.h>
+#include <util/bmem.h>
 OBS_DECLARE_MODULE()
 static const char *name(void *unused) { (void)unused; return "Registry probe"; }
 static void defaults(obs_data_t *settings) { obs_data_set_default_int(settings, "level", 4); }
@@ -27,6 +28,10 @@ static void update(void *data, obs_data_t *settings)
 static void source_destroy(void *data)
 {
     blog(LOG_INFO, "fixture destroy: %d", *(int *)data);
+#ifdef REGISTRY_LEAK_ALLOC
+    // Intentional negative control, only compiled in a disposable test module.
+    (void)bmalloc(32);
+#endif
     free(data);
 }
 static struct obs_audio_data *filter_audio(void *data, struct obs_audio_data *audio)

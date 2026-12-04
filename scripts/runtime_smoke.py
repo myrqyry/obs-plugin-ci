@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 
 from runtime_diagnostics import Journal, run_worker
-from runtime_lifecycle import load_plan, inspect_lifecycle
+from runtime_lifecycle import load_plan, inspect_lifecycle, inspect_repeated_lifecycle
 from runtime_audio import load_audio_plan, start_audio, inspect_audio
 from runtime_video import load_video_plan, start_video, inspect_video, graphics_paths
 
@@ -161,12 +161,13 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
     if not startup(b"en-US", os.fsencode(config), None):
         raise ValueError("obs_startup failed")
     try:
-        if audio_plan is not None:
+        repeated = plan is not None and "repeat" in plan
+        if audio_plan is not None or repeated:
             journal.enter("audio-initialization")
             start_audio(lib, bind)
-        if video_plan is not None:
+        if video_plan is not None or repeated:
             journal.enter("video-initialization")
-            start_video(lib, bind, library, video_plan)
+            start_video(lib, bind, library, video_plan if video_plan is not None else {"width":64,"height":64})
         journal.enter("registry-before")
         before = registry_snapshot(lib)
         module = ptr()
@@ -190,7 +191,7 @@ def worker(library, version, binary, data, config, expected, output, plan=None, 
                                     "kinds": [kind for kind in ("input", "filter", "transition") if name in added[kind]]})
         if plan is not None:
             journal.enter("lifecycle")
-            lifecycle = inspect_lifecycle(lib, bind, added, plan, callbacks)
+            lifecycle = (inspect_repeated_lifecycle if repeated else inspect_lifecycle)(lib, bind, added, plan, callbacks)
         if audio_plan is not None:
             journal.enter("audio")
             audio = inspect_audio(lib, bind, added, audio_plan)
@@ -292,6 +293,9 @@ def main():
             audio_path = work / "audio-plan.json"
             audio_path.write_text(json.dumps(audio_plan, sort_keys=True))
             command.extend(["", str(audio_path)])
+        if plan is not None and "repeat" in plan:
+            graphics, _ = graphics_paths(library)
+            graphics_hash = digest(graphics)
         if video_plan is not None:
             graphics, _ = graphics_paths(library)
             graphics_hash = digest(graphics)
@@ -316,6 +320,11 @@ def main():
                 if lifecycle.get("scope") != "private-source-non-video-lifecycle" or len(lifecycle.get("cases", [])) != len(plan["cases"]):
                     raise ValueError("Missing or incomplete lifecycle evidence")
                 lifecycle["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+                if "repeat" in plan:
+                    repetition = lifecycle.get("repetition", {})
+                    if any(repetition.get(key) != value for key, value in plan["repeat"].items()) or len(repetition.get("samples", [])) != plan["repeat"]["iterations"] or digest(graphics) != graphics_hash:
+                        raise ValueError("Missing or incomplete repetition evidence")
+                    repetition["graphics_module_sha256"] = graphics_hash
 
             if audio_plan is not None:
                 audio = result.get("audio", {})

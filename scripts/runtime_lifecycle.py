@@ -13,7 +13,7 @@ def load_plan(path):
     if len(raw) > 65536:
         raise ValueError("Lifecycle plan exceeds size limit")
     plan = json.loads(raw)
-    if not isinstance(plan, dict) or set(plan) != {"schema", "cases"} or plan["schema"] != 1:
+    if not isinstance(plan, dict) or set(plan) not in ({"schema", "cases"}, {"schema", "cases", "repeat"}) or type(plan["schema"]) != int or plan["schema"] != 1:
         raise ValueError("Expected schema-1 lifecycle plan")
     cases = plan["cases"]
     if not isinstance(cases, list) or not 1 <= len(cases) <= 16:
@@ -40,6 +40,15 @@ def load_plan(path):
             if (not isinstance(names, list) or not 1 <= len(names) <= 64 or
                     not all(identifier(n) for n in names) or len(set(names)) != len(names)):
                 raise ValueError("Invalid lifecycle properties")
+    if "repeat" in plan:
+        repeat = plan["repeat"]
+        if not isinstance(repeat, dict) or set(repeat) != {"warmup", "iterations", "max_allocation_growth"}:
+            raise ValueError("Invalid lifecycle repetition policy")
+        for key, low, high in (("warmup", 1, 16), ("iterations", 2, 128), ("max_allocation_growth", 0, 10000)):
+            if type(repeat[key]) != int or not low <= repeat[key] <= high:
+                raise ValueError(f"Invalid lifecycle repeat {key}")
+        if (repeat["warmup"] + repeat["iterations"]) * sum(map(len, cases)) > 512:
+            raise ValueError("Lifecycle repetition object limit exceeded")
     return plan
 
 
@@ -196,3 +205,44 @@ def inspect_lifecycle(lib, bind, added, plan, callback_refs):
                 report[role].update(weak_expired=True, destroy_signal=True)
         reports.append(report)
     return {"schema": 1, "scope": "private-source-non-video-lifecycle", "cases": reports}
+
+def inspect_repeated_lifecycle(lib, bind, added, plan, callback_refs):
+    """Sample OBS allocator balance only after the destruction queue drains."""
+    repeat = plan["repeat"]
+    drain = bind(lib, "obs_wait_for_destroy_queue", ctypes.c_bool)
+    allocations = bind(lib, "bnum_allocs", ctypes.c_long)
+    def cycle():
+        report = inspect_lifecycle(lib, bind, added, plan, callback_refs)
+        # Both media threads were explicitly initialized by the caller.
+        # OBS 32's queue wait returns whether additional tasks were processed,
+        # not success. Wait until a pass observes no further work.
+        for _ in range(16):
+            if not drain():
+                break
+        else:
+            raise ValueError("OBS destruction queue did not settle")
+        count = allocations()
+        if count < 0:
+            raise ValueError("Invalid OBS allocation count")
+        return report, count
+
+    warmup_counts = []
+    for _ in range(repeat["warmup"]):
+        _, count = cycle()
+        warmup_counts.append(count)
+    baseline = warmup_counts[-1]
+    samples = []
+    for index in range(repeat["iterations"]):
+        report, count = cycle()
+        samples.append(count)
+        if count - baseline > repeat["max_allocation_growth"]:
+            raise ValueError(f"OBS allocation growth exceeded: cycle {index+1}, baseline={baseline}, "
+                             f"observed={count}, allowed={repeat['max_allocation_growth']}")
+    report["repetition"] = {
+        "schema": 1, "scope": "process-wide-libobs-allocation-count-after-destroy-queue",
+        **repeat, "warmup_counts": warmup_counts, "baseline": baseline,
+        "samples": samples, "peak_growth": max(0, max(samples)-baseline),
+        "final_growth": samples[-1]-baseline,
+        "completed_objects": (repeat["warmup"]+repeat["iterations"]) * sum(map(len, plan["cases"])),
+    }
+    return report

@@ -1684,3 +1684,36 @@ SDK cache claim. Evidence Windows runtime-diagnostics-proof and
 hosted run or caller migration. Next repeated lifecycle leak probes
 with meaningful allocation/reference measurements, then consolidated
 runtime reports.
+
+
+## 2026-12-03 — Repeated lifecycle OBS allocation balance
+
+Optional lifecycle plan repeat policy (warmup 1–16, iterations 2–128,
+max_allocation_growth 0–10000, max 512 total objects). Explicit
+software GL64x64 and audio init enable libobs media/destruction
+synchronization; every cycle executes original lifecycle checks and
+releases strong/weak refs. Pinned OBS32 source confirms queue wait
+returns whether tasks were processed, not success; bounded 16 waits
+until no further work observed. bnum_allocs process-wide outstanding
+count sampled after each cycle; last warmup baseline, positive growth
+checked each measured cycle. Receipt records all counts, peak/final
+growth, object count, final iteration case observations, graphics
+module SHA and existing plan hash. Default lifecycle unchanged.
+Not a general leak detector: counts not bytes, excludes malloc/new
+and GPU/OS resources, warmup leaks/offsetting allocations possible,
+global/asynchronous activity can affect count. No universal zero
+threshold; explicit caller policy only.
+
+RED repeated plan rejected, then initial incorrect queue return
+interpretation caught in actual libobs run. GREEN real fixture with
+8 measured cycles and negative control (REGISTRY_LEAK_ALLOC bmalloc
+per destroy). Expanded OBS32.2.0 experiment 4 warmups +64 measured
+cycles, 136 object lifecycles, all counts 2610; zero growth. Leaky
+fixture baseline2618, first measured2620, rejected +2, no success
+receipt. Prior SDK package DB drift remains, explicit libobs and
+graphics hashes, not verified SDK reuse. Evidence Windows
+runtime-repeat-proof and /tmp/obs-ci-repeat-*.log.
+71 regression/contract tests, static workflow audit zero findings.
+No normal OBS startup, install, push, hosted execution or migration.
+Next consolidate explicit successful and rejected runtime evidence,
+bind identities and diagnostics without overclaiming platform support.

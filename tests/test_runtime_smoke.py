@@ -85,6 +85,16 @@ class RuntimeBoundary(unittest.TestCase):
             good = plan({"input": spec})
             path.write_text(json.dumps(good))
             self.assertEqual(load_plan(path), good)
+            repeat = {"warmup":2,"iterations":8,"max_allocation_growth":0}
+            path.write_text(json.dumps({**good, "repeat":repeat}))
+            self.assertEqual(load_plan(path)["repeat"], repeat)
+            for bad in ({**repeat,"iterations":1}, {**repeat,"warmup":0},
+                        {**repeat,"max_allocation_growth":-1}, {**repeat,"iterations":True},
+                        {**repeat,"extra":1}):
+                path.write_text(json.dumps({**good,"repeat":bad}))
+                with self.assertRaises(ValueError):
+                    load_plan(path)
+
             for invalid in (plan({"filter": spec}), plan({"input": {**spec, "update": {}}}),
                             plan({"input": {**spec, "update": {"level": float("nan")}}}),
                             plan({"input": {**spec, "properties": ["level", "level"]}}),
@@ -163,6 +173,47 @@ class RuntimeBoundary(unittest.TestCase):
             log = (lifecycle / "runtime.log").read_text()
             for event in ("fixture update: 9", "fixture update: 12", "fixture destroy: 9", "fixture destroy: 12"):
                 self.assertIn(event, log)
+            repeated = json.loads(plan.read_text())
+            repeated["repeat"] = {"warmup": 2, "iterations": 8, "max_allocation_growth": 0}
+            repeat_plan = root / "repeat.json"
+            repeat_plan.write_text(json.dumps(repeated))
+            repeat_output = root / "repeat"
+            result = subprocess.run([*command, "--registry-id", "input=registry_input",
+                                     "--lifecycle-plan", str(repeat_plan), "--output", str(repeat_output)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr + ((repeat_output / "runtime.log").read_text() if (repeat_output / "runtime.log").exists() else ""))
+            allocation = json.loads((repeat_output / "runtime.json").read_text())["lifecycle"]["repetition"]
+            self.assertEqual(allocation["iterations"], 8)
+            self.assertEqual(allocation["warmup"], 2)
+            self.assertEqual(len(allocation["samples"]), 8)
+            self.assertEqual(allocation["completed_objects"], 20)
+            self.assertEqual(allocation["peak_growth"], 0)
+            self.assertEqual(allocation["final_growth"], 0)
+            # Build the identical fixture with deliberate one-allocation leakage per object.
+            leak_stage = root / "leak-stage/registry/bin/64bit/registry.so"
+            leak_stage.parent.mkdir(parents=True)
+            subprocess.run(["cc", "-shared", "-fPIC", "-DREGISTRY_LEAK_ALLOC",
+                            "-I", str(sdk / "include/obs"), "-I", str(sdk / "include"),
+                            str(ROOT / "fixtures/runtime-registry.c"), "-L", str(sdk / "lib"),
+                            "-lobs", "-o", str(leak_stage)], check=True)
+            leak_archive = root / "leak-package/registry-test.tar.gz"
+            subprocess.run([str(engine), "pack", "--stage", str(root / "leak-stage"), "--output",
+                            str(leak_archive.parent), "--archive-name", leak_archive.name], check=True, capture_output=True)
+            leak_receipt = json.loads(subprocess.check_output([str(engine), "inspect-module", str(leak_archive),
+                        "--module", "registry", "--target", "linux-x86_64", "--obs-version", "32.2.0"]))
+            leak_qualification = root / "leak-qualification.json"
+            leak_qualification.write_text(json.dumps({"schema":1, "scope":"downloaded-package-static-audit",
+                "module":"registry", "modules":[{"target":"linux-x86_64","obs_layout":"32.2.0","receipt":leak_receipt}]}))
+            leak_command = list(command)
+            leak_command[leak_command.index("--archive")+1] = str(leak_archive)
+            leak_command[leak_command.index("--qualification")+1] = str(leak_qualification)
+            leak_output = root / "leak"
+            result = subprocess.run([*leak_command, "--registry-id", "input=registry_input",
+                                     "--lifecycle-plan", str(repeat_plan), "--output", str(leak_output)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((leak_output / "runtime.json").exists())
+            self.assertIn("allocation growth exceeded", (leak_output / "runtime.log").read_text())
             invalid_plan = json.loads(plan.read_text())
             invalid_plan["cases"][0]["filter"]["properties"] = ["missing"]
             plan.write_text(json.dumps(invalid_plan))
