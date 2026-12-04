@@ -4,6 +4,20 @@ A reusable native build matrix and verified test-artifact contract. Derived
 from Streaming Media's successful OBS 32.2.0/33.0.3 matrix, including
 Linux x86_64, Windows x64, macOS Intel and Apple Silicon.
 
+**Current status (December 4, 2026):** the isolated native and pinned
+shared-engine Streaming Media Source Linux OBS 32.2.0 hosted pilots passed,
+including independent downloaded-package verification and narrow local
+runtime probes. Other platform/version combinations and newer opt-in
+cache paths must be qualified separately.
+
+- [Qualification status and evidence](docs/QUALIFICATION.md)
+- [Changelog](CHANGELOG.md)
+- [Development history](ACTIVE_WORK.md)
+
+The remainder of this README is the implementation and reproduction
+reference, not a blanket certification. Existing callers should retain
+their verified immutable pins until their own migration is qualified.
+
 ## Shared source formatting
 
 For callers using the OBS template's root `.clang-format` and
@@ -27,8 +41,8 @@ names with spaces, rather than an event-dependent changed-file list.
 Untracked build products are ignored; source symlinks and missing
 root format configuration are rejected. The workflow does not edit
 or commit caller source, build the plugin, or require Rust/CUDA.
-It pins formatter versions, not a fully hashed Python dependency
-environment. Existing caller formatting workflows are not automatically
+It pins formatter versions and reviewed transitive wheel hashes;
+see the dependency-lock contract below. Existing caller formatting workflows are not automatically
 replaced. Full-tree checks may reveal formatting debt outside a PR;
 qualify the caller before replacing a narrower changed-file gate.
 
@@ -37,8 +51,8 @@ qualify the caller before replacing a narrower changed-file gate.
 The calling repository owns its source-specific verification drivers.
 This first extraction standardizes runner selection, SDK versions,
 read-only permissions, tests before upload, archive naming, integrity,
-artifact retention and the absence of automatic releases. It does not
-yet centralize SDK provisioning or plugin-specific dependency recipes.
+artifact retention and the absence of automatic releases. The default native driver preserves caller-owned SDK provisioning;
+opt-in shared SDK preparation and caller adapters are described below.
 
 Default native driver caller files:
 
@@ -292,13 +306,13 @@ are uploaded separately with exact paths and 14-day retention. The shared source
 
 ## Adoption
 
-Streaming Media now calls the published workflow pinned at
+The historical production Streaming Media caller calls the workflow pinned at
 `197937941f13cd2adabd302a19691b44b62b2032`. Its temporary local copy has
 been removed. [Hosted pilot run](https://github.com/myrqyry/streaming-media-source/actions/runs/45566510651)
 completed all eight jobs; all eight public-name packages were downloaded,
 inspected and checked against their SHA-256 manifests.
 
-Example caller (requires the verifier contract above):
+Historical native caller example (requires the verifier contract above):
 
 ```yaml
 jobs:
@@ -307,8 +321,17 @@ jobs:
     with:
       module: obs-streaming-media
       package-name: streaming-media-source
-      minimum-tests: 9
+      minimum-tests: 10
 ```
+
+The isolated current Linux pilots passed at shared pin
+`82f5fd2fd93769d415d9450017ffea1ada2a7486`:
+[native pilot](https://github.com/myrqyry/streaming-media-source/actions/runs/47264390198)
+and [pinned shared-engine pilot](https://github.com/myrqyry/streaming-media-source/actions/runs/47265995172).
+The latter used a narrow caller adapter, verified same-run engine bundle,
+required capabilities and independent hosted collector. The production caller
+pin has not been migrated. See the qualification guide for exact artifacts,
+scope and outstanding native platform checks.
 
 Do not migrate other repositories until their actual build targets,
 resource files, dependency licenses, regression gates and package layouts
@@ -334,7 +357,12 @@ Run local contract tests with Python 3.11+, Bash and PyYAML:
 
     PYTHONDONTWRITEBYTECODE=1 python3 tests/test_workflow.py
 
-The repository also runs this contract suite on Ubuntu, Windows, macOS\nApple Silicon and macOS Intel via its own ci.yml on main pushes, pull\nrequests and manual dispatches. This is infrastructure-only testing, not\nOBS SDK build or runtime qualification.\n\nThe tests cover the eight unique target/version combinations, exact
+The repository also runs this contract suite on Ubuntu, Windows, macOS
+Apple Silicon and macOS Intel via its own ci.yml on main pushes, pull
+requests and manual dispatches. This is infrastructure-only testing, not
+OBS SDK build or runtime qualification.
+
+The tests cover the eight unique target/version combinations, exact
 upload paths, permission boundaries and real checksum-gate execution.
 Hosted workflow-call execution and artifact upload passed for the Streaming
 Media pilot. The caller-driver/subset path also passed the [Framerot Linux OBS 32 pilot](https://github.com/myrqyry/framerot/actions/runs/45577168933), including all 18 native tests and both downloaded artifact audits.
@@ -458,11 +486,13 @@ Run the Rust tests and the cross-implementation parity suite:
     python3 tests/test_rust_parity.py
     cargo clippy --locked --all-targets -- -D warnings
 
-The existing Python workflow remains authoritative; the Rust tool does
-not yet implement SDK
-provisioning, caller builds, or publication. No caller needs Rust today.
-Self-CI checks both implementations on all four runner families; hosted
-qualification remains pending. The dependency lockfile is committed.
+The native driver retains its existing workflow contract. The Rust engine
+implements SDK preparation, archive and native metadata tooling; caller
+adapters still own their plugin-specific build/test/stage gates. Rust is
+required only when opting into the pinned shared-engine path or local CLI.
+Self-CI checks both implementations across runner families. The narrow Linux
+shared-engine path has passed hosted qualification; broader coverage is
+tracked in the qualification guide. The dependency lockfile is committed.
 
 ### Isolated Linux sanitizer qualification
 
@@ -974,7 +1004,7 @@ Expected missing keys use the bool-returning API, not a comparison
 with the fallback text. Path requests are restricted to relative
 ASCII components without traversal or symlinks. This is explicit
 asset lookup, not general shader compilation, locale coverage,
-proof of translation source provenance or OS32/33 compatibility
+proof of translation source provenance or OBS32/33 compatibility
 beyond the actual runtime tested. Trusted module code only.
 
 Every launched runtime worker now produces a separate
@@ -1211,8 +1241,8 @@ cache hit is not a compiled SDK cache hit. Built SDK caching requires a
 separate host/compiler/dependency fingerprint and install-tree verification.
 
 All three source pins were verified by fetching the actual upstream
-archives. The SDK recipe catalog does not yet execute CMake, and no
-compiled SDK or plugin caller is migrated by these commands.
+archives. The catalog and source-cache commands do not execute CMake or migrate
+callers; explicit sdk-prepare below performs the native build.
 
 ### Linux SDK execution and verified workspace reuse
 
@@ -1325,10 +1355,13 @@ cross-host sharing of compiled SDKs. Use trusted, isolated workspace and
 cache paths; this is an integrity receipt, not a signed attestation or
 complete ABI fingerprint (unmanaged headers/libraries are not hashed).
 
-The actual shared configure/build/install and receipt reuse path was
-exercised on a small native CMake fixture, not a full OBS build. Full
-OBS qualification and any integration with production callers remain
-pending; current desktop disk availability is below the guard threshold.
+The configure/build/install and receipt reuse path was initially exercised
+on a native CMake fixture and subsequently with a full local pinned OBS
+32.2.0 SDK build on alternate storage. Its dependency observation and
+installed-tree receipt were recorded. Later package-database drift correctly
+invalidated reuse; subsequent explicit SDK/runtime tests do not restore
+cache qualification. New hosted SDK-cache integration and broader native
+qualification remain separate work.
 
 ### Verification without distribution
 
@@ -1337,9 +1370,9 @@ Set `upload-artifacts: false` to keep all build, test, archive and checksum gate
 ### Full native caller packages
 
 A caller using the Linux shell hook can dispatch Windows/macOS to
-\`python scripts/native_caller.py <caller-root>\` instead. This uses the
+`python scripts/native_caller.py <caller-root>` instead. This uses the
 same pinned native OBS source/dependency recipe qualified by EmuLens
-and Unscene. Project-specific \`.github/scripts/ci-native.py\` supplies
+and Unscene. Project-specific `.github/scripts/ci-native.py` supplies
 configure options and validates the installed assets before packaging.
 The shared Rust writer and native inspector verify the resulting
 version-specific ZIP. Native compile/package qualification is distinct

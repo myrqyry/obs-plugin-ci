@@ -1,4 +1,10 @@
-# Current checkpoint
+# Development and qualification history
+
+For the current summary see [Qualification status](docs/QUALIFICATION.md).
+The entries below retain historical checkpoints; their older next steps and
+pending statements are not current status unless repeated at the end.
+
+## Original checkpoint
 
 Desktop audit identified original OBS-template workflows, pinned SDK
 verification workflows, and specialist codec/inference pipelines. Several
@@ -2182,3 +2188,33 @@ plan/engine/build/collector jobs, download exact engine/package/
 qualification artifacts, validate pinned engine receipt and package
 hashes, independently audit and exercise actual downloaded module.
 Stop on failures/eligibility blocks, no automatic retry.
+
+## 2026-12-04 — Hosted shared-engine qualification passed; documentation refresh
+
+Run47265995172 successful plan, Linux shared-engine producer, Linux
+native caller and independent collector. Caller9859a51, shared pin
+82f5fd2; all12 hosted CTests passed. Downloaded exact engine artifact
+15808134985, package15808916483, report15809495987. Verified actual
+engine receipt (revision/host/lockfile/toolchain/size/hash), required
+capabilities and package checksum. Named local re-audit initially
+differed only in artifact-name metadata and matrix-cross-check flag;
+replayed actual flattened singleton and planned matrix, reproduced
+entire hosted parsed report exactly. Static audit remains static.
+Exact downloaded package loaded in private matching system libobs;
+all3 registrations, all4 licenses, install hashes, idle child lifecycle,
+4s cached wrapper playback 119 luma frames/188 matching stereo blocks,
+host/size negative controls, pause/resume/seek/restart/stop and temp
+cleanup pass. No real provider or frontend qualification. Evidence
+Windows streaming-shared-engine-qualified-proof. Prior SDK cache
+environment drift remains. No cache enabled in hosted pilot.
+README updated stale claims and documentation links; new CHANGELOG
+and docs/QUALIFICATION.md consolidate evidence and remaining work.
+Historical ACTIVE_WORK retained; current status linked at top.
+Pre-push Rust fmt/test/clippy/build locked offline, all Python suites,
+catalog and policy checks run. Initial format failure missing gersemi
+resolved by installing exact hash-locked wheels in a temporary venv;
+SDK dependency trace tests initially failed because TMPDIR was
+/dev/shm (intentionally excluded by diagnostic trace policy), passed
+with normal /tmp. Optional TSan negative control not enabled.
+User explicitly requested documentation and push shared main; no
+production caller migration, release, or extra caller branch push.
