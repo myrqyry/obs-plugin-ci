@@ -953,3 +953,44 @@ missing config and symlink rejection. Final workflow audit clean,
 CMake file check passed (CUDA disabled). Evidence
 /tmp/obs-ci-upgrade.1RxkT4 and /tmp/obs-ci-format-red.log.
 Hosted qualification remains separate from local Linux tests.
+
+
+## 2026-12-03 — Resource-bounded archive audit (roadmap #30, first slice)
+
+The supplied architectural review identified archive resource exhaustion,
+cache churn, duplicated catalog/contracts, platform qualification gaps and
+weak static ABI analysis. Checked actual clean main d6f3a2e against the
+audit. Start with bounded archive reads rather than broad workflow or
+caller migrations. Preserve receipt schema, CLI and pinned callers.
+
+Rust audit adds 2 GiB compressed/decoded ceilings, ratio budget 1024x
+with 64 MiB allowance, count/depth/path/index caps, bounded checksum
+manifests, checked arithmetic and exact actual ZIP output size/CRC
+draining. Tar/gzip's whole decoded stream including tail shares one
+budget. Streaming data-descriptor ZIPs still work (central aggregate
+size can be unknown; per-entry accumulation covers this). Existing
+128 MiB module capture cap preserved. No single-pass hash refactor yet.
+Limits are deliberate new rejection boundaries for unusually large
+packages, not silently equivalent to historical Python behavior.
+
+RED actual CLI accepted excessive ZIP path depth. GREEN final Rust
+1.93.1 fmt/test/clippy/build locked offline, 8 unit + 19 CLI tests,
+5 Python parity tests (new streamed ZIP and manifest ceiling case),
+6 qualification and 6 managed-install tests, workflow static audit
+zero findings. Gzip budget test exercises concatenated members and
+truncated footer using tiny fixtures. First qualification invocation
+used the wrong default Rust toolchain and refused; rerun with
+RUSTUP_TOOLCHAIN=1.93.1 passed. Evidence /tmp/obs-ci-archive-*.log.
+No hosted qualification, no publication or caller migrations.
+
+Remaining #30: ZIP library central directory allocation and tar hidden
+extension metadata parsing need separate pre-allocation bounds and
+adversarial/fuzz coverage; this checkpoint is not a proof of bounded
+peak memory for all hostile inputs. Next roadmap slices: #17 streaming
+tar SHA-256 and audit (preserve checksums/footer), #39 hash-locked
+workflow Python tools with cross-platform wheels, #13/#83 dependency-
+scoped SDK fingerprint and explainable diffs (must not drop relevant
+headers/libs), then #1 catalog/#88 capability negotiation and #14/#16
+cost-aware engine cache/Linux gate. Static ABI #25–29 and cross-platform
+CTest #47 follow with explicit hosted pilot. Remaining review items
+stay proposed, not implemented or guaranteed; no broad pin migrations.

@@ -155,6 +155,26 @@ class Parity(unittest.TestCase):
                         self.assertEqual(rust.returncode == 0, accepted, rust.stderr)
                         self.assertEqual(archive.read_bytes(), original)
 
+    def test_streamed_zip_data_descriptor_remains_supported(self):
+        class NonSeekable(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation("not seekable")
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "streamed.zip"
+            stream = NonSeekable()
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("example/module", b"valid payload")
+            content = stream.getvalue()
+            target.write_bytes(content)
+            manifest = target.parent / "SHA256SUMS"
+            manifest.write_text(hashlib.sha256(content).hexdigest() + "  " + target.name + "\n", encoding="utf-8")
+            result = subprocess.run([str(EXE), "audit", str(target)], capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest.write_bytes(b"x" * 5000)
+            rejected = subprocess.run([str(EXE), "audit", str(target)], capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn(b"manifest size limit", rejected.stderr)
+
     def test_git_style_source_metadata(self):
         for headers, accepted in [
             ({"comment": "1dbe750f5551046837165fc920138e442842083a"}, True),

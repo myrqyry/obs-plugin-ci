@@ -288,6 +288,33 @@ that a particular plugin has been qualified on those targets. Audit is read-only
 it checks the adjacent SHA256SUMS, ZIP or tar/gzip integrity, safe member
 paths and types, duplicate/case-colliding names, and basic payload exclusions.
 It prints a JSON receipt with archive name, SHA-256, size and file counts.
+
+The Rust auditor applies fail-closed resource limits to archive inspection,
+including payload-manifest generation and native-module inspection:
+
+- 2 GiB compressed archive and decoded data ceilings; decoded budget is
+  also limited to 1,024 times the compressed size, with a 64 MiB allowance
+  for small, highly compressible assets. ZIP uses both member and aggregate
+  budgets; tar/gzip counts the entire decoded stream, including headers,
+  padding and the drained gzip tail.
+- 100,000 archive members, 64 path components, 4,096 UTF-8 path bytes,
+  250,000 distinct case-folded path prefixes and 64 MiB of original/folded
+  prefix strings. An entry that would exceed a limit is refused.
+- Adjacent SHA256SUMS is limited to 4,224 bytes, and PAYLOAD-SHA256SUMS
+  to 16 MiB and 100,000 entries with the same path length/depth ceilings.
+  The existing 128 MiB captured-module inspection limit is unchanged.
+
+Declared ZIP sizes are checked against actual bytes while draining members;
+valid data-descriptor ZIPs remain supported. The budget reader distinguishes
+actual EOF from a limit being reached, so integrity/footer checks cannot
+silently succeed on truncated output. Receipt fields and CLI arguments
+are unchanged. These limits apply to the Rust auditor, not older pinned
+Python workflow implementations. They are not a complete adversarial
+parser-memory guarantee: ZIP central-directory parsing and tar extension
+metadata handling occur partly inside the archive libraries before
+member-level checks. Do not treat this as a sandbox or proof of safety
+for arbitrary malicious archives.
+
 To write a binary archive from a caller-prepared, isolated staging tree:
 
     ./target/release/obs-ci pack --stage /path/to/payload --output /path/to/new-artifact-directory --archive-name example-test.tar.gz

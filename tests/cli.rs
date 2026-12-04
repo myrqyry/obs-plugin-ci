@@ -818,3 +818,26 @@ fn pack_refuses_links_and_case_collisions_without_output() {
         rejected();
     }
 }
+
+#[test]
+fn audit_rejects_excessive_depth_in_both_formats() {
+    let dir = tempdir().unwrap();
+    let deep = format!("{}/payload", "nested/".repeat(65).trim_end_matches('/'));
+    for extension in ["zip", "tar.gz"] {
+        let path = dir.path().join(format!("depth.{extension}"));
+        if extension == "zip" {
+            zip_package(&path, &[&deep]);
+        } else {
+            tar_package(&path, &[(&deep, b"payload")]);
+        }
+        let result = cli().arg("audit").arg(&path).output().unwrap();
+        assert!(
+            !result.status.success(),
+            "{extension} accepted excessive depth"
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("depth"),
+            "{result:?}"
+        );
+    }
+}

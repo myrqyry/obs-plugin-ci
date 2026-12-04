@@ -11,6 +11,76 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+const MIB: u64 = 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * MIB;
+const MAX_MEMBERS: usize = 100_000;
+const MAX_PATH_BYTES: usize = 4096;
+const MAX_DEPTH: usize = 64;
+const MAX_MANIFEST_BYTES: u64 = 16 * MIB;
+const MAX_PATH_INDEX_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PATH_PREFIXES: usize = 250_000;
+const MAX_COMPRESSION_RATIO: u64 = 1024;
+const RATIO_GRACE_BYTES: u64 = 64 * MIB;
+
+// The ratio has a small-file allowance for legitimately compressible assets;
+// the absolute ceiling still applies to large or incompressible archives.
+fn decoded_budget(compressed: u64) -> u64 {
+    compressed
+        .saturating_mul(MAX_COMPRESSION_RATIO)
+        .clamp(RATIO_GRACE_BYTES, MAX_ARCHIVE_BYTES)
+}
+
+// Unlike Read::take, reaching the budget is not treated as successful EOF.
+// Probe one byte so a decoder cannot silently truncate a member or footer.
+struct BudgetReader<R> {
+    inner: R,
+    remaining: u64,
+}
+
+impl<R: Read> BudgetReader<R> {
+    fn new(inner: R, limit: u64) -> Self {
+        Self {
+            inner,
+            remaining: limit,
+        }
+    }
+}
+
+impl<R: Read> Read for BudgetReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        if self.remaining == 0 {
+            let mut extra = [0];
+            return if self.inner.read(&mut extra)? == 0 {
+                Ok(0)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Archive decoded-byte limit exceeded",
+                ))
+            };
+        }
+        let count = buffer
+            .len()
+            .min(self.remaining.min(usize::MAX as u64) as usize);
+        let n = self.inner.read(&mut buffer[..count])?;
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+}
+
+fn bounded_text(path: &Path, limit: u64) -> Result<String> {
+    let file = regular_file(path)?;
+    if file.metadata()?.len() > limit {
+        return Err("Checksum manifest size limit exceeded".into());
+    }
+    let mut text = String::new();
+    BudgetReader::new(file, limit).read_to_string(&mut text)?;
+    Ok(text)
+}
+
 #[derive(Serialize)]
 pub struct Receipt {
     pub(crate) archive: String,
@@ -28,6 +98,8 @@ struct Members {
     hashes: BTreeMap<String, String>,
     nonempty_paths: BTreeSet<String>,
     captured: Option<Vec<u8>>,
+    total_bytes: u64,
+    path_index_bytes: usize,
 }
 
 impl Members {
@@ -37,7 +109,21 @@ impl Members {
         } else {
             name
         };
+        if name.len() > MAX_PATH_BYTES {
+            return Err("Archive path length limit exceeded".into());
+        }
         let parts: Vec<_> = name.split('/').collect();
+        if parts.len() > MAX_DEPTH {
+            return Err("Archive path depth limit exceeded".into());
+        }
+        if self.entries.len() >= MAX_MEMBERS {
+            return Err("Archive member count limit exceeded".into());
+        }
+        self.total_bytes = self
+            .total_bytes
+            .checked_add(size)
+            .filter(|&total| total <= MAX_ARCHIVE_BYTES)
+            .ok_or("Archive total decoded size limit exceeded")?;
         if parts
             .iter()
             .any(|p| p.is_empty() || *p == "." || *p == ".." || p.ends_with([' ', '.']))
@@ -55,14 +141,23 @@ impl Members {
         }
         for end in 1..=parts.len() {
             let prefix = parts[..end].join("/");
-            let previous = self
-                .spellings
-                .entry(caseless::default_case_fold_str(&prefix))
-                .or_insert_with(|| prefix.clone());
-            if *previous != prefix {
-                return Err(
-                    format!("Case-colliding archive paths: {previous:?}, {prefix:?}").into(),
-                );
+            let folded = caseless::default_case_fold_str(&prefix);
+            if let Some(previous) = self.spellings.get(&folded) {
+                if previous != &prefix {
+                    return Err(
+                        format!("Case-colliding archive paths: {previous:?}, {prefix:?}").into(),
+                    );
+                }
+            } else {
+                self.path_index_bytes = self
+                    .path_index_bytes
+                    .checked_add(prefix.len() + folded.len())
+                    .filter(|&n| n <= MAX_PATH_INDEX_BYTES)
+                    .ok_or("Archive path index size limit exceeded")?;
+                if self.spellings.len() >= MAX_PATH_PREFIXES {
+                    return Err("Archive path prefix count limit exceeded".into());
+                }
+                self.spellings.insert(folded, prefix);
             }
         }
         if self.entries.insert(name.to_owned(), directory).is_some() {
@@ -123,9 +218,14 @@ fn inspect(
         .ok_or("Invalid archive filename")?;
     let mut file = regular_file(path)?;
     let bytes = file.metadata()?.len();
+    if bytes > MAX_ARCHIVE_BYTES {
+        return Err("Archive compressed size limit exceeded".into());
+    }
     let sha256 = digest(&mut file)?;
-    let mut manifest = String::new();
-    regular_file(&path.with_file_name("SHA256SUMS"))?.read_to_string(&mut manifest)?;
+    let manifest = bounded_text(
+        &path.with_file_name("SHA256SUMS"),
+        MAX_PATH_BYTES as u64 + 128,
+    )?;
     if manifest.replace("\r\n", "\n") != format!("{sha256}  {name}\n") {
         return Err("Archive name or SHA-256 mismatch".into());
     }
@@ -136,6 +236,15 @@ fn inspect(
     }
     if name.ends_with(".zip") {
         let mut package = zip::ZipArchive::new(file)?;
+        if package.len() > MAX_MEMBERS {
+            return Err("Archive member count limit exceeded".into());
+        }
+        if package
+            .decompressed_size()
+            .is_some_and(|size| size > u128::from(decoded_budget(bytes)))
+        {
+            return Err("Archive declared decoded size or compression ratio limit exceeded".into());
+        }
         if package.has_duplicate_names() {
             return Err("Duplicate ZIP member names".into());
         }
@@ -148,7 +257,19 @@ fn inspect(
             if kind != 0 && kind != if directory { 0o040000 } else { 0o100000 } {
                 return Err(format!("Unsupported ZIP member type: {member_name:?}").into());
             }
-            members.add(&member_name, directory, entry.size())?;
+            let size = entry.size();
+            if size > decoded_budget(entry.compressed_size()) {
+                return Err("ZIP member decoded size or compression ratio limit exceeded".into());
+            }
+            members.add(&member_name, directory, size)?;
+            if members.total_bytes > decoded_budget(bytes) {
+                return Err(
+                    "Archive total decoded size or compression ratio limit exceeded".into(),
+                );
+            }
+            // Bound actual output as well as the claimed sizes. Reaching the
+            // declared size still requires reading EOF, including CRC checks.
+            let mut entry = BudgetReader::new(&mut entry, size);
             // Reading every member verifies its decompression and CRC.
             if capture == Some(member_name.as_str()) && !directory {
                 members.captured = Some(read_module(&mut entry)?);
@@ -157,9 +278,12 @@ fn inspect(
             } else {
                 io::copy(&mut entry, &mut io::sink())?;
             }
+            if entry.remaining != 0 {
+                return Err("ZIP member decoded size mismatch".into());
+            }
         }
     } else if name.ends_with(".tar.gz") {
-        let decoder = MultiGzDecoder::new(file);
+        let decoder = BudgetReader::new(MultiGzDecoder::new(file), decoded_budget(bytes));
         let mut package = tar::Archive::new(decoder);
         let mut global_header_seen = false;
         for entry in package.entries()? {
@@ -276,8 +400,7 @@ fn license_file(name: &str) -> bool {
 }
 
 fn payload_manifest(path: &Path) -> Result<BTreeMap<String, String>> {
-    let mut content = String::new();
-    regular_file(path)?.read_to_string(&mut content)?;
+    let content = bounded_text(path, MAX_MANIFEST_BYTES)?;
     let mut entries = BTreeMap::new();
     for line in content.lines() {
         let (hash, name) = line
@@ -297,6 +420,12 @@ fn payload_manifest(path: &Path) -> Result<BTreeMap<String, String>> {
                 .any(|c| c.is_control() || matches!(c, '\\' | ':'))
         {
             return Err(format!("Unsafe payload checksum path: {name:?}").into());
+        }
+        if name.len() > MAX_PATH_BYTES
+            || name.split('/').count() > MAX_DEPTH
+            || entries.len() >= MAX_MEMBERS
+        {
+            return Err("Payload checksum manifest path or member limit exceeded".into());
         }
         if entries.insert(name.to_owned(), hash.to_owned()).is_some() {
             return Err(format!("Duplicate payload checksum path: {name:?}").into());
@@ -375,4 +504,67 @@ pub(crate) fn module_bytes(path: &Path, member: &str) -> Result<(Receipt, Vec<u8
             .captured
             .ok_or_else(|| format!("Missing module member: {member}"))?,
     ))
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_reader_rejects_extra_data_not_eof() {
+        let mut exact = BudgetReader::new(&b"abc"[..], 3);
+        let mut out = Vec::new();
+        exact.read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"abc");
+        let mut excess = BudgetReader::new(&b"abcd"[..], 3);
+        let error = excess.read_to_end(&mut Vec::new()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("limit"));
+    }
+
+    #[test]
+    fn compression_budget_saturates_and_keeps_small_file_allowance() {
+        assert_eq!(decoded_budget(0), RATIO_GRACE_BYTES);
+        assert_eq!(decoded_budget(MIB), MAX_COMPRESSION_RATIO * MIB);
+        assert_eq!(decoded_budget(u64::MAX), MAX_ARCHIVE_BYTES);
+    }
+
+    #[test]
+    fn gzip_budget_covers_concatenated_streams_and_footer() {
+        use std::io::Write;
+        let mut compressed = Vec::new();
+        for payload in [b"abc", b"def"] {
+            let mut encoder =
+                flate2::write::GzEncoder::new(&mut compressed, flate2::Compression::default());
+            encoder.write_all(payload).unwrap();
+            encoder.finish().unwrap();
+        }
+        let mut exact = BudgetReader::new(MultiGzDecoder::new(compressed.as_slice()), 6);
+        let mut output = Vec::new();
+        exact.read_to_end(&mut output).unwrap();
+        assert_eq!(output, b"abcdef");
+        let mut limited = BudgetReader::new(MultiGzDecoder::new(compressed.as_slice()), 5);
+        assert!(io::copy(&mut limited, &mut io::sink()).is_err());
+        compressed.pop();
+        let mut corrupt = BudgetReader::new(MultiGzDecoder::new(compressed.as_slice()), 6);
+        assert!(io::copy(&mut corrupt, &mut io::sink()).is_err());
+    }
+
+    #[test]
+    fn member_budget_rejects_overflow_and_excessive_path() {
+        let mut members = Members::default();
+        members.add("good", false, MAX_ARCHIVE_BYTES).unwrap();
+        assert!(members.add("excess", false, 1).is_err());
+        assert!(Members::default().add("overflow", false, u64::MAX).is_err());
+        assert!(
+            Members::default()
+                .add(&"a".repeat(MAX_PATH_BYTES + 1), false, 1)
+                .is_err()
+        );
+        assert!(
+            Members::default()
+                .add(&"a/".repeat(MAX_DEPTH), false, 1)
+                .is_err()
+        );
+    }
 }
