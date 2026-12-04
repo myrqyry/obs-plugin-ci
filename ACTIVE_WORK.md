@@ -2128,3 +2128,39 @@ No additional push, release, actual install or default branch change.
 Next logical step: explicit pinned caller adapter pilot or broaden
 native matrix with authorization; current pilot only validates native
 Linux path. Do not treat this as qualification of all shared changes.
+
+## 2026-12-03 — Pinned shared-engine adapter preflight
+
+Prepared separate local caller branch ci/shared-engine-pilot from
+b14e2a2; commit9859a51 adds narrow ci-verify.sh, negative-input
+test and branch-only workflow. Exact already-published pin82f5fd2,
+single Ubuntu24.04/OBS32.2.0 leg, caller driver, three required
+capabilities catalog/inspect-module/archive-audit v1, retry-safe
+engine/package artifact names and independent qualification collector.
+Both caches disabled; retain caller's already-hosted-qualified
+native SDK bootstrap and complete verifier, not replace with generic
+SDK recipe or package gate. Explicit local SDK override rejected on
+hosted runners. No new engine download/build inside caller adapter.
+Adapter fails out-of-scope target/module/identity/test floor/cache/
+pin/host override; 10 negative subcases pass after RED missing adapter.
+Actual offline locked release build at pinned detached checkout,
+real pack/verify/select and byte-identical restore into separate
+consumer checkout; corrupted bundle rejected. Actual workflow plan
+and checkout preflight pass. Local complete caller build via restored
+engine and explicit retained OBS32 SDK (old receipt drift remains,
+no hosted SDK/cache claim): 12/12 CTests, five-file exact payload,
+module inspection and actual shared artifact handoff passed.
+Local collector selected one planned row; caller revision and
+local attempt1 supplied, no hosted run identity. Real libobs resource
+probe registered all three IDs, four license bytes verified, clean
+shutdown. Bundle9/workflow35/collector6 regression tests passed
+after building required debug executable (initial test failure
+was missing target/debug executable, not engine transport defect).
+Evidence Windows streaming-shared-engine-preflight-proof.
+No new push, installed plugin changes, default-branch change or
+hosted run. Shared engine revision is already published on
+ci/qualification-pilot; no additional shared push needed.
+Next: publish only caller ci/shared-engine-pilot after authorization,
+check runner eligibility/annotations, observe plan/engine/build/
+collector steps, download and audit actual artifacts on success.
+No broader platform migration or default branch changes implied.
