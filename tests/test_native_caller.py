@@ -461,6 +461,16 @@ fi
         with self.assertRaisesRegex(ValueError, "package runtime failed"):
             linux.verify_project_archive(SimpleNamespace(verify_archive=reject), *args)
 
+    def test_standard_linux_optional_unload_and_pkg_config_path(self):
+        import standard_linux as linux
+        symbols = "0001 T obs_module_load\n0002 T obs_module_set_pointer\n0003 T obs_module_ver\n"
+        linux.verify_exports(symbols)
+        with self.assertRaisesRegex(ValueError, "obs_module_ver"):
+            linux.verify_exports(symbols.replace("obs_module_ver", "unrelated"))
+        prefix = Path("sdk")
+        env = linux.post_stage_environment({"PKG_CONFIG_PATH": "existing"}, prefix)
+        self.assertEqual(env["PKG_CONFIG_PATH"].split(os.pathsep), [str(prefix / "lib/pkgconfig"), str(prefix / "lib/x86_64-linux-gnu/pkgconfig"), "existing"])
+
     def test_native_timeout_contract(self):
         from types import SimpleNamespace
         self.assertEqual(caller.native_test_timeout(SimpleNamespace()), 120)

@@ -57,6 +57,20 @@ def verify_project_archive(hook, root, work, build, archive, version, env):
         hook.verify_archive(root, work, build, archive, version, env)
 
 
+def verify_exports(symbols):
+    # obs_module_unload is optional in OBS, as in the Rust archive inspector.
+    for name in ("obs_module_load", "obs_module_ver", "obs_module_set_pointer"):
+        if not re.search(rf" [TW] {name}$", symbols, re.M):
+            raise ValueError(f"Missing OBS export: {name}")
+
+
+def post_stage_environment(env, prefix):
+    env = env.copy()
+    env["PKG_CONFIG_PATH"] = os.pathsep.join(filter(None, (str(prefix / "lib/pkgconfig"), str(prefix / "lib/x86_64-linux-gnu/pkgconfig"), env.get("PKG_CONFIG_PATH"))))
+    env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+    return env
+
+
 def main():
     root = Path(sys.argv[1]).resolve(strict=True)
     module, public, target, version, archive = (os.environ[k] for k in ("MODULE", "PUBLIC_NAME", "TARGET", "OBS_VERSION", "ARCHIVE"))
@@ -108,8 +122,7 @@ def main():
     if binary != caller.layout(stage, module, target, version, flat_linux_legacy=flat)[0]:
         raise ValueError("Unexpected staged module path")
     if hasattr(hook, "linux_test"):
-        env["PKG_CONFIG_PATH"] = os.pathsep.join([str(prefix / "lib/pkgconfig"), str(prefix / "lib/x86_64-linux-gnu/pkgconfig")])
-        env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+        env = post_stage_environment(env, prefix)
         home = work / "test-home"
         home.mkdir()
         env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"))
@@ -120,9 +133,7 @@ def main():
         raise ValueError("Unresolved module dependencies")
     symbols = subprocess.check_output(["nm", "-D", "--defined-only", str(binary)], text=True)
     (work / "symbols.txt").write_text(symbols)
-    for name in ("obs_module_load", "obs_module_unload", "obs_module_ver", "obs_module_set_pointer"):
-        if not re.search(rf" [TW] {name}$", symbols, re.M):
-            raise ValueError(f"Missing OBS export: {name}")
+    verify_exports(symbols)
     output = work.parent / "plugin-ci"
     sdk.run(cli, "pack", "--stage", stage, "--output", output, "--archive-name", archive)
     # Historical flat OBS32 packages retain their established paths. The
