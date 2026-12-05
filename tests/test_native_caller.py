@@ -217,6 +217,42 @@ fi
                     self.assertIn(reason, result.stderr)
                     self.assertFalse(work.exists())
 
+    def test_graphics_sdk_environment(self):
+        for target, renderer, filename, qpa in (
+            ("windows-x64", "libobs-d3d11", "libobs-d3d11.dll", "minimal"),
+            ("macos-arm64", "libobs-opengl", "libobs-opengl.dylib", "offscreen"),
+            ("macos-x86_64", "libobs-opengl", "libobs-opengl.dylib", "offscreen"),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                build, source, prefix = root / "build", root / "obs", root / "sdk"
+                dep, qt = root / "dep", root / "qt"
+                self.assertEqual(caller.sdk.build_targets(target, False), ["obs-frontend-api"])
+                self.assertEqual(caller.sdk.build_targets(target, True), ["obs-frontend-api", renderer])
+                module = build / renderer / "Release" / filename
+                module.parent.mkdir(parents=True)
+                # A macOS dSYM contains a same-named DWARF file, not a renderer.
+                debug = module.parent / (filename + ".dSYM") / "Contents/Resources/DWARF" / filename
+                debug.parent.mkdir(parents=True)
+                debug.write_bytes(b"debug")
+                with self.assertRaises(RuntimeError):
+                    caller.sdk.graphics_binary(build, target)
+                module.write_bytes(b"native")
+                self.assertEqual(caller.sdk.graphics_binary(build, target), module.resolve())
+                effects = source / "libobs/data"
+                effects.mkdir(parents=True)
+                platforms = qt / "plugins/platforms"
+                platforms.mkdir(parents=True)
+                (platforms / "qminimal.dll").touch()
+                with self.assertRaises(RuntimeError):
+                    caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=True)
+                (effects / "default.effect").write_text("fixture")
+                env = caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=True)
+                self.assertEqual(env["QT_QPA_PLATFORM"], qpa)
+                self.assertEqual(env["OBS_CI_TEST_GRAPHICS_MODULE"], module.resolve().as_posix())
+                self.assertEqual(env["OBS_CI_TEST_CORE_DATA"], effects.resolve().as_posix() + "/")
+                self.assertNotIn("OBS_CI_TEST_GRAPHICS_MODULE", caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=False))
+
     def test_configure_hook_contract(self):
         from types import SimpleNamespace
         args = (Path("caller"), Path("work"), "windows-x64", "32.2.0")
@@ -225,6 +261,39 @@ fi
                 caller.configure_args(SimpleNamespace(configure=lambda *a: value), *args)
         hook = SimpleNamespace(configure=lambda *a: iter(["-DFOO=ON", "-DBAR=OFF"]))
         self.assertEqual(caller.configure_args(hook, *args), ["-DFOO=ON", "-DBAR=OFF"])
+
+    def test_standard_install_notices(self):
+        for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
+            for version in ("32.2.0", "33.0.3"):
+                with self.subTest(target=target, version=version), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp).resolve()
+                    installed, stage = root / "installed", root / "stage"
+                    binary, _, notice = caller.layout(installed, "example", target, version)
+                    if target == "windows-x64":
+                        binary = installed / binary.relative_to(installed / "example")
+                        notice = installed / "LICENSE"
+                    binary.parent.mkdir(parents=True)
+                    binary.write_bytes(b"fixture")
+                    notice.parent.mkdir(parents=True, exist_ok=True)
+                    notice.write_bytes(b"license")
+                    extra = notice.with_name("NOTICE.md")
+                    extra.write_bytes(b"notice")
+                    if target.startswith("macos-"):
+                        (binary.parent.parent / "Info.plist").write_bytes(plistlib.dumps(
+                            {"CFBundleExecutable": "example", "CFBundlePackageType": "BNDL"}))
+                    expected = caller.layout(stage, "example", target, version)[0]
+                    self.assertEqual(caller.stage_standard_install(installed, stage, "example", target, version,
+                        b"license", notices={"NOTICE.md": b"notice"}), expected)
+                    self.assertEqual(expected.read_bytes(), b"fixture")
+                    extra.write_bytes(b"altered")
+                    with self.assertRaises(ValueError):
+                        caller.stage_standard_install(installed, root / "bad", "example", target, version,
+                            b"license", notices={"NOTICE.md": b"notice"})
+                    extra.write_bytes(b"notice")
+                    (installed / "unwanted.pdb").touch()
+                    with self.assertRaises(ValueError):
+                        caller.stage_standard_install(installed, root / "extra", "example", target, version,
+                            b"license", notices={"NOTICE.md": b"notice"})
 
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):

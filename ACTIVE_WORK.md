@@ -2218,3 +2218,18 @@ SDK dependency trace tests initially failed because TMPDIR was
 with normal /tmp. Optional TSan negative control not enabled.
 User explicitly requested documentation and push shared main; no
 production caller migration, release, or extra caller branch push.
+
+## 2026-12-04 — Shared native test infrastructure / Unscene consumer
+
+Unscene PR #3 run47465563354 confirms both Linux legs pass, Windows row
+tests now pass, four macOS jobs collide with renderer dSYM files, Windows
+canvas fails locating effects (upstream check_path concatenates path + name
+without a separator), and Windows inspector still exceeds viewport.
+Centralize native renderer targets, exact Release output discovery, canonical
+slash-terminated core data path, Qt/SDK subprocess runtime environment and
+standard CMake stage/notice verification in existing native_sdk/native_caller
+adapters. Opt in through GRAPHICS_TESTS and native CTest floor. RED missing
+shared functions; GREEN 9 native caller, 3 native CTest, 35 workflow tests.
+No broad caller migration or hosted claim. Pilot Unscene with preserved full
+matrix, source archive and exact payload. Maintain flat legacy Linux archive
+contract until shared Rust packaging supports it without changing layout.

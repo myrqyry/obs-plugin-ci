@@ -141,6 +141,61 @@ def qt_test_platform(qt, target):
     return "offscreen"
 
 
+def graphics_target(target):
+    if target == "windows-x64":
+        return "libobs-d3d11"
+    if target in ("macos-arm64", "macos-x86_64"):
+        return "libobs-opengl"
+    raise ValueError(f"Unsupported native graphics target: {target}")
+
+
+def build_targets(target, graphics):
+    return ["obs-frontend-api"] + ([graphics_target(target)] if graphics else [])
+
+
+def graphics_binary(obs_build, target):
+    renderer = graphics_target(target)
+    # Both pinned SDKs build the actual Release output here. Do not recurse:
+    # Xcode's .dSYM bundle contains a same-named non-loadable DWARF image.
+    directory = obs_build / renderer / "Release"
+    names = ([renderer + ".dll"] if target == "windows-x64" else
+             [renderer + ".dylib", renderer + ".0.dylib"])
+    matches = {p.resolve() for name in names if (p := directory / name).is_file()
+               and p.stat().st_size > 0}
+    if len(matches) != 1 or any(not p.is_relative_to(directory.resolve()) for p in matches):
+        raise RuntimeError(f"Expected one built {renderer} binary in {directory}, found {sorted(matches)}")
+    return matches.pop()
+
+
+def test_environment(prefix, deps, target, source, obs_build, *, graphics=False):
+    """Provide exact SDK/Qt runtime search paths to the actual test subprocess."""
+    _, qt = deps
+    env = os.environ.copy()
+    for key in ("OBS_CI_TEST_GRAPHICS_MODULE", "OBS_CI_TEST_CORE_DATA"):
+        env.pop(key, None)
+    env["QT_PLUGIN_PATH"] = str(qt / "plugins")
+    env["QT_QPA_PLATFORM"] = qt_test_platform(qt, target)
+    env["QT_FORCE_STDERR_LOGGING"] = "1"
+    if target == "windows-x64":
+        env["PATH"] = os.pathsep.join([str(prefix / "bin/64bit"), str(prefix / "bin"),
+                                      *(str(p / "bin") for p in deps), env.get("PATH", "")])
+    elif target.startswith("macos-"):
+        env["DYLD_FRAMEWORK_PATH"] = os.pathsep.join(str(p / sub)
+            for p in [prefix, *deps] for sub in ["Frameworks", "lib"])
+        env["DYLD_LIBRARY_PATH"] = os.pathsep.join(str(p / "lib") for p in [prefix, *deps])
+    else:
+        raise ValueError(f"Unsupported native test target: {target}")
+    if graphics:
+        env["OBS_CI_TEST_GRAPHICS_MODULE"] = graphics_binary(obs_build, target).as_posix()
+        data = source / "libobs/data"
+        if not (data / "default.effect").is_file():
+            raise RuntimeError(f"Missing pinned libobs effect data: {data}")
+        # libobs expects UTF-8 paths and some native path joining expects a
+        # slash-terminated directory; never pass a Windows backslash spelling.
+        env["OBS_CI_TEST_CORE_DATA"] = data.resolve().as_posix() + "/"
+    return env
+
+
 def native_config():
     host = platform.system()
     arch = platform.machine().lower()

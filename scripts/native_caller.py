@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import sys
 
 import native_sdk as sdk
@@ -28,7 +29,7 @@ def layout(stage, module, target, version):
     raise ValueError("Unsupported native target")
 
 
-def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE"):
+def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE", notices=None):
     binary, data, notice = layout(stage, module, target, version)
     notice = notice.with_name(license_name)
     if not binary.is_file() or binary.stat().st_size == 0:
@@ -38,6 +39,13 @@ def verify_payload(stage, module, target, version, assets, license_bytes, *, lic
     expected = {binary}
     if license_bytes is not None:
         expected.add(notice)
+    for name, value in (notices or {}).items():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name == license_name:
+            raise ValueError(f"Invalid notice filename: {name}")
+        path = notice.with_name(name)
+        if not path.is_file() or path.read_bytes() != value:
+            raise ValueError(f"Missing or changed notice: {name}")
+        expected.add(path)
     for name, value in assets.items():
         path = data / name
         if not path.is_file() or path.read_bytes() != value:
@@ -56,6 +64,16 @@ def verify_payload(stage, module, target, version, assets, license_bytes, *, lic
     if actual != expected:
         raise ValueError(f"Unexpected native package files: {actual ^ expected}")
     return binary
+
+
+def stage_standard_install(installed, stage, module, target, version, license_bytes, *, notices=None, assets=None):
+    """Preserve CMake's installed files, adding only the Windows module enclosure."""
+    layout(stage, module, target, version)  # validate before writing
+    if stage.exists() or stage.is_symlink():
+        raise ValueError("Stage already exists")
+    destination = stage / module if target == "windows-x64" else stage
+    shutil.copytree(installed, destination, symlinks=True)
+    return verify_payload(stage, module, target, version, assets or {}, license_bytes, notices=notices)
 
 
 def load_hook(root):
@@ -99,7 +117,10 @@ def main():
     hook = load_hook(root)
     if hook.MODULE != module:
         raise ValueError("Caller module mismatch")
-    work = Path(os.environ["RUNNER_TEMP"]) / "native-caller"
+    graphics = getattr(hook, "GRAPHICS_TESTS", False)
+    if type(graphics) is not bool or (graphics and not int(minimum)):
+        raise ValueError("GRAPHICS_TESTS requires a positive native CTest minimum")
+    work = Path(os.environ["RUNNER_TEMP"]).resolve() / "native-caller"
     work.mkdir()
     obs = sdk.source_archive(work, version)
     sdk.patch_obs_sdk(obs, target, version)
@@ -110,7 +131,7 @@ def main():
         "-DENABLE_PLUGINS=OFF", "-DENABLE_FRONTEND=OFF",
         "-DENABLE_SCRIPTING=OFF", "-DENABLE_BROWSER=OFF")
     sdk.run("cmake", "--build", obs_build, "--config", "Release",
-            "--target", "obs-frontend-api", "--parallel", "4")
+            "--target", *sdk.build_targets(target, graphics), "--parallel", "4")
     sdk.run("cmake", "--install", obs_build, "--config", "Release",
             "--component", "Development", "--prefix", prefix)
     deps = sdk.dependency_dirs(obs, target, version)
@@ -125,9 +146,10 @@ def main():
             *configure_args(hook, root, work, target, version))
     sdk.run("cmake", "--build", build, "--config", "RelWithDebInfo", "--parallel", "4")
     if int(minimum):
+        env = sdk.test_environment(prefix, deps, target, obs, obs_build, graphics=graphics)
         sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run",
                 "--build", build, "--output", work / "ctest-evidence",
-                "--config", "RelWithDebInfo", "--minimum-tests", minimum)
+                "--config", "RelWithDebInfo", "--minimum-tests", minimum, env=env)
 
     sdk.run("cmake", "--install", build, "--config", "RelWithDebInfo", "--prefix", installed)
     binary = hook.stage(root, installed, stage, target, version)

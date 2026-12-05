@@ -118,3 +118,12 @@ runner spending/eligibility is not inferred from a green historical run.
 
 No release, automatic migration, production caller pin change or installation
 into a user's live OBS profile is implied by this documentation.
+
+### Native graphics environment candidate
+
+Unscene exposed missing SDK graphics/data provisioning and a debug-symbol
+path collision. Shared native adapter now owns the renderer build target,
+exact Release output, Qt/SDK runtime paths and slash-terminated effect data,
+plus standard CMake staging with required notice bytes. Local regression
+fixtures and workflow/CTest tests pass; Windows/macOS hosted evidence is
+required before broad adoption.

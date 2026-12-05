@@ -1386,8 +1386,15 @@ only). The selected matrix must contain at least one Windows/macOS
 leg; Linux keeps its existing caller-owned minimum and test hooks.
 The shared native adapter runs CTest after compilation, before
 installation, for RelWithDebInfo. Callers still own enabling meaningful
-tests, supplying runtime library paths, display requirements and
-platform-specific test setup through their CMake configuration.
+tests and declaring display requirements. The native adapter now owns
+SDK/Qt runtime search paths. Set `GRAPHICS_TESTS = True` in the caller
+hook to build the pinned D3D11 or OpenGL renderer and pass canonical
+`OBS_CI_TEST_GRAPHICS_MODULE` and slash-terminated `OBS_CI_TEST_CORE_DATA`
+to the test process. The test must use these paths with real libobs;
+missing renderer or effect data fails before tests. This requires a
+positive native CTest minimum. `stage_standard_install` can preserve
+standard CMake install layouts while checking declared notice and asset
+bytes, without duplicating native packaging mechanics.
 No caller features or SDK components are silently changed.
 
 The standalone runner can also be used with a configured and built
