@@ -2233,3 +2233,17 @@ shared functions; GREEN 9 native caller, 3 native CTest, 35 workflow tests.
 No broad caller migration or hosted claim. Pilot Unscene with preserved full
 matrix, source archive and exact payload. Maintain flat legacy Linux archive
 contract until shared Rust packaging supports it without changing layout.
+
+## 2026-12-04 — Native hosted evidence and standard Linux adapter
+
+Unscene run 47468234932 at caller 0c78356 / engine 4664574: four shared
+engine producers passed; Linux 2/2, macOS ARM/Intel 4/4 passed; both
+Windows legs passed actual canvas/row tests but failed only wide-font
+inspector (322 > 276). No renderer/runtime setup failure remains in the
+eight-row run. Added standard_linux.py for simple CMake callers, sharing
+SDK, CTest, exact payload staging, Rust pack/readback and source audit.
+Explicit flat legacy Linux layout preserves current archive member names;
+ELF dependency/export checks are performed on staged module, not the
+enclosed-layout archive inspector. RED missing flat layout/source helpers,
+GREEN 13 adapter tests incl real Rust pack/source cross-audit and 3 CTest
+runner tests. Host qualification of new adapter remains distinct.

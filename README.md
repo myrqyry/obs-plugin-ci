@@ -1397,6 +1397,22 @@ standard CMake install layouts while checking declared notice and asset
 bytes, without duplicating native packaging mechanics.
 No caller features or SDK components are silently changed.
 
+For ordinary Linux CMake callers, dispatch to
+`python scripts/standard_linux.py <caller-root>` with the same native
+requirements hook. The shared adapter provisions the pinned SDK, builds,
+runs named CTests, checks exact staged payloads, verifies dynamic library
+resolution and OBS exports, and uses the Rust engine for archive writing
+and readback. Set `FLAT_LINUX_LEGACY = True` only for an existing flat
+OBS32 Linux archive contract; the shared standard stage helper takes the
+matching `flat_linux_legacy` argument. The legacy flat archive uses the
+staged ELF dependency/export checks and Rust archive readback, not the
+module-directory archive inspector. Modern archives also use that
+inspector. `SOURCE_PACKAGE = True` emits a tracked-HEAD source archive on
+Linux OBS32 and cross-verifies its payload manifest against the binary.
+`OBS_CI_LOCAL_SDK` is a local-only explicit SDK override, not a hosted
+qualification or cache. Specialized Linux callers keep their own build
+hooks until equivalent behavior is qualified.
+
 The standalone runner can also be used with a configured and built
 CMake test tree:
 

@@ -347,6 +347,57 @@ fi
                         caller.stage_standard_install(installed, root / "extra", "example", target, version,
                             b"license", notices={"NOTICE.md": b"notice"})
 
+    def test_standard_linux_layout_preserves_flat_legacy(self):
+        for version, module_path in (("32.2.0", "bin/64bit/example.so"),
+                                     ("33.0.3", "example/example.so")):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                installed, stage = root / "installed", root / "stage"
+                binary = installed / ("bin/64bit/example.so" if version == "32.2.0" else "example.so")
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"native")
+                (installed / "LICENSE").write_bytes(b"license")
+                (installed / "NOTICE.md").write_bytes(b"notice")
+                result = caller.stage_standard_install(installed, stage, "example", "linux-x86_64", version,
+                    b"license", notices={"NOTICE.md": b"notice"}, flat_linux_legacy=True)
+                self.assertEqual(result.relative_to(stage).as_posix(), module_path)
+                self.assertEqual(len(list(p for p in stage.rglob("*") if p.is_file())), 3)
+                (installed / "unexpected").touch()
+                with self.assertRaises(ValueError):
+                    caller.stage_standard_install(installed, root / "bad", "example", "linux-x86_64", version,
+                        b"license", notices={"NOTICE.md": b"notice"}, flat_linux_legacy=True)
+
+    @unittest.skipUnless(platform.system() == "Linux", "Linux source package")
+    def test_standard_linux_source_matches_flat_binary(self):
+        import standard_linux as linux
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo, stage, output = root / "repo", root / "stage", root / "out"
+            repo.mkdir(); stage.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "LICENSE").write_bytes(b"license")
+            (repo / "main.c").write_bytes(b"code")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"], check=True)
+            (repo / "untracked").write_bytes(b"not source")
+            (stage / "bin/64bit").mkdir(parents=True)
+            (stage / "bin/64bit/example.so").write_bytes(b"native")
+            (stage / "LICENSE").write_bytes(b"license")
+            cli = ROOT / "target/debug/obs-ci"
+            binary = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
+            subprocess.run([str(cli), "pack", "--stage", str(stage), "--output", str(output), "--archive-name", binary.name], check=True, capture_output=True)
+            source = linux.source_package(repo, root / "source", "example", binary, cli)
+            with tarfile.open(source) as package:
+                self.assertEqual({m.name for m in package if m.isfile()}, {"example/LICENSE", "example/main.c"})
+            report = json.loads(subprocess.check_output([str(cli), "audit-source", str(source), "--binary", str(binary)]))
+            self.assertTrue(report["payload_verified"])
+            self.assertEqual(report["payload_entries"], 2)
+            (repo / "main.c").write_bytes(b"dirty")
+            with self.assertRaises(subprocess.CalledProcessError):
+                linux.source_package(repo, root / "dirty", "example", binary, cli)
+            self.assertFalse((root / "dirty").exists())
+
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):
             for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
@@ -375,7 +426,7 @@ fi
             with self.assertRaises(ValueError):
                 caller.layout(stage, "../escape", "windows-x64", "33.0.3")
             with self.assertRaises(ValueError):
-                caller.layout(stage, "example", "linux-x86_64", "32.2.0")
+                caller.layout(stage, "example", "linux-arm64", "32.2.0")
             with self.assertRaises(ValueError):
                 caller.layout(stage, "example", "windows-x64", "31.0.0")
             binary, data, notice = caller.layout(stage, "example", "macos-arm64", "33.0.3")

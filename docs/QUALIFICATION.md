@@ -127,3 +127,11 @@ exact Release output, Qt/SDK runtime paths and slash-terminated effect data,
 plus standard CMake staging with required notice bytes. Local regression
 fixtures and workflow/CTest tests pass; Windows/macOS hosted evidence is
 required before broad adoption.
+
+Run [47468234932](https://github.com/myrqyry/unscene/actions/runs/47468234932)
+qualified all four shared engine producers and both Linux plus all four
+macOS caller legs at pin `4664574`. Both Windows legs passed 21/22 tests,
+including the real canvas graphics test; only the enlarged-font inspector
+layout remained red. The next standard Linux caller adapter preserves
+Unscene's flat legacy archive and source manifest contract; its new
+revision requires separate hosted qualification.

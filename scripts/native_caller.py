@@ -15,13 +15,15 @@ import sys
 import native_sdk as sdk
 
 
-def layout(stage, module, target, version):
+def layout(stage, module, target, version, *, flat_linux_legacy=False):
     sdk.sdk_pin(version)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", module):
         raise ValueError("Invalid module name")
-    if target == "windows-x64":
-        root = stage / module
-        binary = root / "bin/64bit" / (module + ".dll") if version == "32.2.0" else root / (module + ".dll")
+    if target in ("windows-x64", "linux-x86_64"):
+        flat = target == "linux-x86_64" and version == "32.2.0" and flat_linux_legacy
+        root = stage if flat else stage / module
+        extension = ".dll" if target == "windows-x64" else ".so"
+        binary = root / "bin/64bit" / (module + extension) if version == "32.2.0" else root / (module + extension)
         return binary, root / "data", root / "LICENSE"
     if target in ("macos-arm64", "macos-x86_64"):
         contents = stage / (module + ".plugin") / "Contents"
@@ -29,8 +31,8 @@ def layout(stage, module, target, version):
     raise ValueError("Unsupported native target")
 
 
-def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE", notices=None):
-    binary, data, notice = layout(stage, module, target, version)
+def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE", notices=None, flat_linux_legacy=False):
+    binary, data, notice = layout(stage, module, target, version, flat_linux_legacy=flat_linux_legacy)
     notice = notice.with_name(license_name)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError("Missing native module")
@@ -66,14 +68,15 @@ def verify_payload(stage, module, target, version, assets, license_bytes, *, lic
     return binary
 
 
-def stage_standard_install(installed, stage, module, target, version, license_bytes, *, notices=None, assets=None):
-    """Preserve CMake's installed files, adding only the Windows module enclosure."""
-    layout(stage, module, target, version)  # validate before writing
+def stage_standard_install(installed, stage, module, target, version, license_bytes, *, notices=None, assets=None, flat_linux_legacy=False):
+    """Preserve CMake's installed files, adding the required Windows/Linux module enclosure."""
+    layout(stage, module, target, version, flat_linux_legacy=flat_linux_legacy)  # validate before writing
     if stage.exists() or stage.is_symlink():
         raise ValueError("Stage already exists")
-    destination = stage / module if target == "windows-x64" else stage
+    enclosed = target == "windows-x64" or (target == "linux-x86_64" and not (version == "32.2.0" and flat_linux_legacy))
+    destination = stage / module if enclosed else stage
     shutil.copytree(installed, destination, symlinks=True)
-    return verify_payload(stage, module, target, version, assets or {}, license_bytes, notices=notices)
+    return verify_payload(stage, module, target, version, assets or {}, license_bytes, notices=notices, flat_linux_legacy=flat_linux_legacy)
 
 
 def load_hook(root):

@@ -1,0 +1,103 @@
+"""Shared standard Linux CMake caller; project declares options and payload."""
+import gzip
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import native_caller as caller
+import native_sdk as sdk
+
+
+def source_package(root, output, public_name, binary, cli):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", public_name):
+        raise ValueError("Invalid source package name")
+    subprocess.run(["git", "-C", str(root), "diff", "--quiet", "HEAD", "--", "."], check=True)
+    output.mkdir()
+    archive = output / (public_name + "-source.tar.gz")
+    with tempfile.TemporaryFile() as raw:
+        subprocess.run(["git", "-C", str(root), "archive", "--format=tar", "--prefix=" + public_name + "/", "HEAD"], stdout=raw, check=True)
+        raw.seek(0)
+        with archive.open("xb") as dst, gzip.GzipFile(filename="", fileobj=dst, mode="wb", mtime=0) as gz:
+            shutil.copyfileobj(raw, gz)
+    (output / "SHA256SUMS").write_text(f"{sdk.digest(archive)}  {archive.name}\n", encoding="ascii", newline="\n")
+    manifest = subprocess.check_output([str(cli), "payload-manifest", str(binary)])
+    (output / "PAYLOAD-SHA256SUMS").write_bytes(manifest)
+    sdk.run(cli, "audit-source", archive, "--binary", binary)
+    return archive
+
+
+def main():
+    root = Path(sys.argv[1]).resolve(strict=True)
+    module, public, target, version, archive = (os.environ[k] for k in ("MODULE", "PUBLIC_NAME", "TARGET", "OBS_VERSION", "ARCHIVE"))
+    floor = os.environ["MINIMUM_TESTS"]
+    sdk.sdk_pin(version)
+    if target != "linux-x86_64" or platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise ValueError("Host or target does not match Linux caller")
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value) for value in (module, public)) or archive != f"{module}-{target}-obs{version}-test.tar.gz":
+        raise ValueError("Invalid module, public name or archive")
+    if not re.fullmatch(r"[1-9][0-9]{0,5}", floor) or int(floor) > 100000:
+        raise ValueError("Invalid CTest minimum")
+    engine = Path(__file__).resolve().parents[1]
+    cli = engine / "target/release/obs-ci"
+    if not cli.is_file():
+        raise ValueError("Shared Rust engine was not built")
+    hook = caller.load_hook(root)
+    flat = getattr(hook, "FLAT_LINUX_LEGACY", False)
+    source = getattr(hook, "SOURCE_PACKAGE", False)
+    if hook.MODULE != module or type(flat) is not bool or type(source) is not bool:
+        raise ValueError("Invalid caller declaration")
+    local = os.environ.get("OBS_CI_LOCAL_SDK")
+    if local and os.environ.get("GITHUB_ACTIONS") == "true":
+        raise ValueError("Local SDK override prohibited on hosted runners")
+    work = Path(os.environ["RUNNER_TEMP"]).resolve() / "linux-caller"
+    work.mkdir()
+    prefix = Path(local).resolve(strict=True) if local else work / "obs-sdk/sdk"
+    if not local:
+        sdk.run("bash", engine / "scripts/prepare-linux-sdk.sh", work / "obs-sdk", version)
+        if (prefix / "OBS_SDK_VERSION").read_text().strip() != version:
+            raise ValueError("SDK version mismatch")
+    config = (prefix / "include/obs/obs-config.h").read_text()
+    major, minor, _ = version.split(".")
+    for name, value in (("MAJOR", major), ("MINOR", minor)):
+        if not re.search(rf"^#define LIBOBS_API_{name}_VER {value}$", config, re.M):
+            raise ValueError("SDK API version mismatch")
+    build, installed, stage = (work / p for p in ("build", "installed", "stage"))
+    sdk.run("cmake", "-S", root, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+            "-Dlibobs_DIR=" + str(sdk.config_dir(prefix, "libobs")),
+            "-Dobs-frontend-api_DIR=" + str(sdk.config_dir(prefix, "obs-frontend-api")),
+            *caller.configure_args(hook, root, work, target, version))
+    sdk.run("cmake", "--build", build, "--parallel", "2")
+    env = os.environ.copy()
+    env["LD_LIBRARY_PATH"] = os.pathsep.join([str(prefix / "lib"), str(prefix / "lib/x86_64-linux-gnu"), env.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
+    sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run", "--build", build,
+            "--output", work / "ctest-evidence", "--config", "Release", "--minimum-tests", floor, env=env)
+    sdk.run("cmake", "--install", build, "--prefix", installed)
+    binary = hook.stage(root, installed, stage, target, version)
+    if binary != caller.layout(stage, module, target, version, flat_linux_legacy=flat)[0]:
+        raise ValueError("Unexpected staged module path")
+    dependencies = subprocess.check_output(["ldd", str(binary)], env=env, text=True)
+    (work / "ldd.txt").write_text(dependencies)
+    if "not found" in dependencies:
+        raise ValueError("Unresolved module dependencies")
+    symbols = subprocess.check_output(["nm", "-D", "--defined-only", str(binary)], text=True)
+    (work / "symbols.txt").write_text(symbols)
+    for name in ("obs_module_load", "obs_module_unload", "obs_module_ver", "obs_module_set_pointer"):
+        if not re.search(rf" [TW] {name}$", symbols, re.M):
+            raise ValueError(f"Missing OBS export: {name}")
+    output = work.parent / "plugin-ci"
+    sdk.run(cli, "pack", "--stage", stage, "--output", output, "--archive-name", archive)
+    # Historical flat OBS32 packages retain their established paths. The
+    # archive inspector currently expects an enclosing module directory.
+    if not (flat and version == "32.2.0"):
+        sdk.run(cli, "inspect-module", output / archive, "--module", module, "--target", target, "--obs-version", version)
+    if source and version == "32.2.0":
+        source_package(root, work.parent / "plugin-ci-source", public, output / archive, cli)
+
+
+if __name__ == "__main__":
+    main()
