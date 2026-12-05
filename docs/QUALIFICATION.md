@@ -147,3 +147,5 @@ revision requires separate hosted qualification.
 These results are per-revision evidence, not certification of unrelated local feature branches, release assets, or production installations.
 
 - EmuLens [47473332536](https://github.com/myrqyry/emulens/actions/runs/47473332536): all eight matrix legs passed at `d97fd3f`; local Linux OBS32 had 55 executed tests and the previously declared optional Python-only skip.
+
+- HyperDSP `55337be` at `47121f8`: clean local OBS32 build, exact 68/68 CTest inventory, actual extracted module speech and LADSPA probes, 11 presets and 392 payload hashes verified. [Hosted run 47474677471](https://github.com/myrqyry/hyperdsp/actions/runs/47474677471) started.

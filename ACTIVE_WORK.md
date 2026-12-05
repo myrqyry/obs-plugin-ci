@@ -2306,3 +2306,21 @@ caller. RED missing functions; GREEN 5 CTest/Qt and 17 adapter
 regression tests, 35 workflow contracts. Use isolated worktrees from
 remote main for HyperDSP, Timeline, Aftermarket, preserving local
 feature work and existing PRs.
+
+### DSP/Qt qualification results
+
+Shared engine candidate `47121f8` pushed. Timeline `a032bd7`: actual local
+OBS32 build, 141/141 Qt functions, 3-file verified package; hosted run
+47474411845. Aftermarket `25fb9b6`: 57/57 CTests and 4-file verified
+package, extracted restart helper executable mode and notices checked;
+hosted run 47474494196 (cache still enabled; local explicit SDK run is
+not cache qualification). HyperDSP `55337be`: all 68/68 exact inventory
+CTest cases pass, real extracted speech runtime and LADSPA catalog/scanner
+and effect CLI pass, 11 presets checked, 392 source/binary payload hashes
+cross-audited; hosted run 47474677471. All candidates pushed; no merges.
+Original HyperDSP and Timeline feature worktrees and Aftermarket local
+commits untouched. Frame Rot, HyperShader and EmuLens complete hosted
+8/8 at their respective pins; starter 3/3 OBS32 native. Sight and Unscene
+source portability/inspector issues remain. Next: URLSource, Retro Effects,
+Streaming Media, then Sound/Chatterino12/ShaderFilter, with exact consumer
+policies preserved.
