@@ -2271,3 +2271,28 @@ GREEN 16 adapter cases including actual Rust archive/source audit, 4 CTest
 and 35 workflow contracts. Preserve HyperShader shipped-effect render audit
 and EmuLens required GPU cases + existing optional Python-only skip; retain
 legacy OBS31 baseline workflows separately.
+
+### Consumer verification and continuation
+
+HyperShader candidate ac1f618 and EmuLens d0d1cec both pin d97fd3f.
+Local actual OBS32.2 SDK builds through standard Linux entry: HyperShader
+51/51 shipped effects rendered, 202 binary payload hashes; EmuLens 55
+executed tests passed of 56 (existing optional PythonIntegrationTest
+skipped), 76 payload hashes, all required GPU cases and source privacy
+checks. Both Rust source/binary cross-audits passed. GitHub qualification
+runs 47473297228 and 47473332536 launched on dedicated branches, not main.
+EmuLens initial dispatch rejected a leftover placeholder pin, corrected
+before second dispatch; floor remains 56, not stale assertion 54.
+Starter run 47472424690 passed all three OBS32 native legs. Frame Rot
+47472431488 seven plugin legs passed, Intel macOS OBS33 pending at check.
+Sight run 47472427774 revealed plugin source portability errors before
+CTest: macOS 13 deployment target cannot use floating-point from_chars
+introduced in macOS 26; MSVC rejects GNU visibility attribute in
+fast-face-detector.hpp. Fix source with portable regression and rerun
+without changing deployment target or test coverage. Unscene Windows
+inspector remains 279>276; do not classify these as engine failures.
+Remaining consumers: HyperDSP, Timeline, Aftermarket (active edits in
+original worktrees), URLSource, Retro Effects, Streaming Media, Sound,
+Chatterino12, ShaderFilter. Work in isolated qualification branches;
+retain baseline workflows and specialized test/packaging policy until
+replacement is qualified.
