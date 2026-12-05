@@ -70,8 +70,11 @@ def check_configuration(build, config):
         raise ValueError(f"Requested configuration {config} does not match CMake cache")
 
 
-def run(build, output, config, minimum, *, required=(), select_required=False, env=None):
+def run(build, output, config, minimum, *, required=(), select_required=False, env=None, test_timeout=120):
     # Never reuse an earlier invocation's report or a partially successful run.
+    check_configuration(build, config)
+    if not 1 <= test_timeout <= 900:
+        raise ValueError("Invalid per-test timeout")
     required = tuple(required)
     if any(not isinstance(n, str) or not n.strip() for n in required) or len(set(required)) != len(required):
         raise ValueError("Invalid required CTest names")
@@ -87,7 +90,7 @@ def run(build, output, config, minimum, *, required=(), select_required=False, e
     if len(registered) < minimum or not set(required) <= registered or (select_required and registered != set(required)):
         raise ValueError("Registered CTest inventory missing required tests or below minimum")
     subprocess.run([*command, "--output-on-failure", "--no-tests=error",
-                    "--timeout", "120", "--output-junit", str(output / "ctest.xml")],
+                    "--timeout", str(test_timeout), "--output-junit", str(output / "ctest.xml")],
                    check=True, timeout=900, env=env)
     record = observed(build, output, config, minimum)
     with (output / "CTEST.json").open("x", encoding="utf-8", newline="\n") as stream:
@@ -112,6 +115,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", choices=("Debug", "Release", "RelWithDebInfo", "MinSizeRel"), required=True)
     parser.add_argument("--minimum-tests", type=int, required=True)
+    parser.add_argument("--test-timeout", type=int, default=120)
     args = parser.parse_args()
     try:
         if not 1 <= args.minimum_tests <= 100_000:
@@ -121,7 +125,8 @@ def main():
             raise ValueError("Expected configured CMake test tree")
         check_configuration(build, args.config)
         output = args.output.absolute()
-        record = (run if args.operation == "run" else verify)(build, output, args.config, args.minimum_tests)
+        record = (run(build, output, args.config, args.minimum_tests, test_timeout=args.test_timeout)
+                  if args.operation == "run" else verify(build, output, args.config, args.minimum_tests))
         print(f"Verified {len(record['passed'])} named CTests ({args.config})")
     except (OSError, ValueError, TypeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:
         print(f"Native CTest: {error}", file=sys.stderr)

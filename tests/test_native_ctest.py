@@ -81,6 +81,24 @@ add_test(NAME runtime COMMAND ${CMAKE_COMMAND} -E true)
                            required=("stage-load", "not-registered"))
             self.assertFalse((root / "all/CTEST.json").exists())
 
+    def test_qt_report_rejects_missing_duplicate_skipped_and_failed_functions(self):
+        sys.path.insert(0, str(RUNNER.parent))
+        from qt_report import verify
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "qt.xml"
+            good = '<TestFunction name="first"><Incident type="pass"/></TestFunction>'
+            second = '<TestFunction name="second"><Incident type="pass"/><Incident type="pass"/></TestFunction>'
+            def write(body):
+                report.write_text('<TestCase name="fixture">' + body + '</TestCase>')
+            write(good + second)
+            self.assertEqual(verify(report, 2), ["first", "second"])
+            for body in (good, good + good, good + '<TestFunction name="second"/>',
+                         good + second.replace('type="pass"', 'type="fail"'),
+                         good + second.replace('</TestFunction>', '<Message type="skip"/></TestFunction>')):
+                write(body)
+                with self.assertRaises(ValueError):
+                    verify(report, 2)
+
     def test_wrong_single_config_refused_before_execution(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

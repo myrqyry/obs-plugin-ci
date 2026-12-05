@@ -2296,3 +2296,13 @@ original worktrees), URLSource, Retro Effects, Streaming Media, Sound,
 Chatterino12, ShaderFilter. Work in isolated qualification branches;
 retain baseline workflows and specialized test/packaging policy until
 replacement is qualified.
+
+## 2026-12-04 — DSP and Qt consumers
+
+Frame Rot candidate 47472431488 passed all eight plugin legs.
+Add shared Qt function-report gate (not outer CTest count), bounded
+per-test timeout and post-archive runtime callback to standard Linux
+caller. RED missing functions; GREEN 5 CTest/Qt and 17 adapter
+regression tests, 35 workflow contracts. Use isolated worktrees from
+remote main for HyperDSP, Timeline, Aftermarket, preserving local
+feature work and existing PRs.

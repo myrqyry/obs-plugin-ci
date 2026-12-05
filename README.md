@@ -1418,7 +1418,12 @@ archive readback, dependency/export inspection and source/binary cross-audit.
 The post-stage gate must raise on failure and preserve caller-specific test
 floors and evidence; it runs with the pinned SDK and isolated profile.
 Without a specialized test gate the unchanged pre-stage CTest path is used.
-Do not replace a specialized test with a generic count-only assertion.
+Do not replace a specialized test with a generic count-only assertion. For callers with installed-package
+functional probes, `verify_archive(root, work, build, archive, version, env)`
+runs after archive readback/inspection and before source export. The shared
+CTest runner supports an explicit per-case timeout; `qt_report.py` checks
+actual named Qt Test functions when a single CTest hides a larger Qt suite.
+Both gates fail on missing, duplicate, failed or skipped required cases.
 
 For staged-module runtime tests, `native_ctest.run` also accepts exact
 `required` test names, `select_required=True` to select only those named

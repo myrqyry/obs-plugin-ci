@@ -52,6 +52,11 @@ def run_project_tests(hook, root, work, build, binary, prefix, env, minimum, con
                 "--minimum-tests", minimum, env=env)
 
 
+def verify_project_archive(hook, root, work, build, archive, version, env):
+    if hasattr(hook, "verify_archive"):
+        hook.verify_archive(root, work, build, archive, version, env)
+
+
 def main():
     root = Path(sys.argv[1]).resolve(strict=True)
     module, public, target, version, archive = (os.environ[k] for k in ("MODULE", "PUBLIC_NAME", "TARGET", "OBS_VERSION", "ARCHIVE"))
@@ -124,6 +129,7 @@ def main():
     # archive inspector currently expects an enclosing module directory.
     if not (flat and version == "32.2.0"):
         sdk.run(cli, "inspect-module", output / archive, "--module", module, "--target", target, "--obs-version", version)
+    verify_project_archive(hook, root, work, build, output / archive, version, env)
     if source and version == "32.2.0":
         source_package(root, work.parent / "plugin-ci-source", public, output / archive, cli, exporter=getattr(hook, "source_export", None))
 

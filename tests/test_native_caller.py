@@ -448,6 +448,19 @@ fi
         with self.assertRaises(ValueError):
             linux.build_configuration(SimpleNamespace(LINUX_BUILD_CONFIG="unknown"))
 
+    def test_post_archive_verification_receives_exact_artifact(self):
+        from types import SimpleNamespace
+        import standard_linux as linux
+        seen = []
+        args = (Path("root"), Path("work"), Path("build"), Path("package.tar.gz"), "32.2.0", {"SDK": "pinned"})
+        linux.verify_project_archive(SimpleNamespace(verify_archive=lambda *v: seen.append(v)), *args)
+        self.assertEqual(seen, [args])
+        linux.verify_project_archive(SimpleNamespace(), *args)
+        def reject(*args):
+            raise ValueError("package runtime failed")
+        with self.assertRaisesRegex(ValueError, "package runtime failed"):
+            linux.verify_project_archive(SimpleNamespace(verify_archive=reject), *args)
+
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):
             for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
