@@ -269,6 +269,20 @@ fi
                     self.assertIn(reason, result.stderr)
                     self.assertFalse(work.exists())
 
+    def test_isolated_headless_sdk_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            prefix, dep, qt, profile = (root / p for p in ("sdk", "dep", "qt", "profile"))
+            for p in (prefix / "bin/64bit", dep / "lib", qt / "lib", prefix / "Frameworks", profile):
+                p.mkdir(parents=True, exist_ok=True)
+            env = caller.sdk.library_environment(prefix, (dep, qt), "windows-x64", profile=profile)
+            self.assertEqual(env["HOME"], str(profile))
+            self.assertEqual(env["APPDATA"], str(profile / "appdata"))
+            self.assertIn(str(dep / "lib"), env["PATH"].split(os.pathsep))
+            mac = caller.sdk.library_environment(prefix, (dep, qt), "macos-arm64", profile=profile)
+            self.assertIn(str(prefix / "Frameworks"), mac["DYLD_FRAMEWORK_PATH"].split(os.pathsep))
+            self.assertIn(str(qt / "lib"), mac["DYLD_LIBRARY_PATH"].split(os.pathsep))
+
     def test_graphics_sdk_environment(self):
         for target, renderer, filename, qpa in (
             ("windows-x64", "libobs-d3d11", "libobs-d3d11.dll", "minimal"),

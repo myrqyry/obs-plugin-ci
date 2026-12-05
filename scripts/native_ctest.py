@@ -70,17 +70,25 @@ def check_configuration(build, config):
         raise ValueError(f"Requested configuration {config} does not match CMake cache")
 
 
-def run(build, output, config, minimum):
+def run(build, output, config, minimum, *, required=(), select_required=False, env=None):
     # Never reuse an earlier invocation's report or a partially successful run.
+    required = tuple(required)
+    if any(not isinstance(n, str) or not n.strip() for n in required) or len(set(required)) != len(required):
+        raise ValueError("Invalid required CTest names")
+    if select_required and not required:
+        raise ValueError("Selected CTests require exact names")
     output.mkdir()
     command = ["ctest", "--test-dir", str(build), "-C", config]
+    if select_required:
+        command += ["-R", "^(" + "|".join(re.escape(n) for n in sorted(required)) + ")$"]
     with (output / "inventory.json").open("xb") as stream:
-        subprocess.run([*command, "--show-only=json-v1"], stdout=stream, check=True, timeout=60)
-    if len(names(read(output / "inventory.json"))) < minimum:
-        raise ValueError("Registered CTest count below minimum")
+        subprocess.run([*command, "--show-only=json-v1"], stdout=stream, check=True, timeout=60, env=env)
+    registered = set(names(read(output / "inventory.json")))
+    if len(registered) < minimum or not set(required) <= registered or (select_required and registered != set(required)):
+        raise ValueError("Registered CTest inventory missing required tests or below minimum")
     subprocess.run([*command, "--output-on-failure", "--no-tests=error",
                     "--timeout", "120", "--output-junit", str(output / "ctest.xml")],
-                   check=True, timeout=900)
+                   check=True, timeout=900, env=env)
     record = observed(build, output, config, minimum)
     with (output / "CTEST.json").open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(record, stream, sort_keys=True, indent=2)

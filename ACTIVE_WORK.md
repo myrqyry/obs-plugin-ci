@@ -2247,3 +2247,16 @@ ELF dependency/export checks are performed on staged module, not the
 enclosed-layout archive inspector. RED missing flat layout/source helpers,
 GREEN 13 adapter tests incl real Rust pack/source cross-audit and 3 CTest
 runner tests. Host qualification of new adapter remains distinct.
+
+## 2026-12-04 — Coordinated consumer migration
+
+Latest Unscene hosted run 47469679155: all four shared engine producers,
+both standard Linux legs and four macOS legs passed. Windows inspector
+remains the only failure (279>276); no shared infrastructure failure.
+Audit identified old per-leg engine transport, duplicated SDK bootstrap
+and test execution across consumer repositories. Move reusable staged
+module test execution (exact selected names and evidence, explicit env)
+and isolated pinned native library search paths into shared engine for
+OBS starter. RED missing API; GREEN 4 native CTest and 14 native caller
+contract tests. Do not overwrite other active branches, preserve native
+tests, source and asset policy, and qualify candidate pins before merge.

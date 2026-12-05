@@ -1413,6 +1413,15 @@ Linux OBS32 and cross-verifies its payload manifest against the binary.
 qualification or cache. Specialized Linux callers keep their own build
 hooks until equivalent behavior is qualified.
 
+For staged-module runtime tests, `native_ctest.run` also accepts exact
+`required` test names, `select_required=True` to select only those named
+cases, and an explicit subprocess environment. It rejects missing, disabled,
+failed, duplicate or skipped cases and records the observed inventory and
+JUnit bytes. `native_sdk.library_environment` supplies pinned runtime search
+paths with an optional isolated profile, without requiring a Qt GUI backend.
+This supports starter-generated module-load tests after staging as well as
+ordinary native CTest suites; caller-specific module/data paths remain local.
+
 The standalone runner can also be used with a configured and built
 CMake test tree:
 

@@ -57,6 +57,30 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/expected.txt" "RelWithDebInfo")
                 junit.write_bytes(junit.read_bytes() + b"\n")
                 self.assertNotEqual(self.invoke("verify", build, report).returncode, 0)
 
+    def test_selected_named_cases_are_exact_and_fail_closed(self):
+        sys.path.insert(0, str(RUNNER.parent))
+        import native_ctest as runner
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build = self.fixture(root, """
+add_test(NAME stage-load COMMAND ${CMAKE_COMMAND} -E true)
+add_test(NAME stage-load-other COMMAND ${CMAKE_COMMAND} -E false)
+add_test(NAME runtime COMMAND ${CMAKE_COMMAND} -E true)
+""")
+            evidence = root / "selected"
+            record = runner.run(build, evidence, "RelWithDebInfo", 2,
+                                required=("stage-load", "runtime"), select_required=True)
+            self.assertEqual(record["passed"], ["runtime", "stage-load"])
+            self.assertEqual(runner.verify(build, evidence, "RelWithDebInfo", 2), record)
+            with self.assertRaises(ValueError):
+                runner.run(build, root / "missing", "RelWithDebInfo", 2,
+                           required=("stage-load", "not-registered"), select_required=True)
+            self.assertFalse((root / "missing/CTEST.json").exists())
+            with self.assertRaises(ValueError):
+                runner.run(build, root / "all", "RelWithDebInfo", 2,
+                           required=("stage-load", "not-registered"))
+            self.assertFalse((root / "all/CTEST.json").exists())
+
     def test_wrong_single_config_refused_before_execution(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
