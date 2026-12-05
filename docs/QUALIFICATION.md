@@ -145,3 +145,5 @@ revision requires separate hosted qualification.
 - Timeline `a032bd7` and Aftermarket `25fb9b6` pin `47121f8`; local clean OBS32 qualification passed 141 Qt functions and 57 CTests respectively, archive and inspection included. Hosted runs [47474411845](https://github.com/myrqyry/timeline/actions/runs/47474411845) and [47474494196](https://github.com/myrqyry/aftermarket/actions/runs/47474494196) started. Aftermarket retains the cached SDK path and restart-helper byte/mode validation; local run used an explicit previously built SDK, not hosted cache evidence.
 
 These results are per-revision evidence, not certification of unrelated local feature branches, release assets, or production installations.
+
+- EmuLens [47473332536](https://github.com/myrqyry/emulens/actions/runs/47473332536): all eight matrix legs passed at `d97fd3f`; local Linux OBS32 had 55 executed tests and the previously declared optional Python-only skip.
