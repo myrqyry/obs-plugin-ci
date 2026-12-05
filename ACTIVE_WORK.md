@@ -2260,3 +2260,14 @@ and isolated pinned native library search paths into shared engine for
 OBS starter. RED missing API; GREEN 4 native CTest and 14 native caller
 contract tests. Do not overwrite other active branches, preserve native
 tests, source and asset policy, and qualify candidate pins before merge.
+
+## 2026-12-04 — Specialized shader consumer migration
+
+Extend standard Linux caller with validated RelWithDebInfo selection,
+post-stage plugin-owned functional gate and custom committed-source exporter.
+The shared engine continues to own SDK/build/stage/pack/inspect and source
+manifest cross-audit. Ordinary CTest path unchanged. RED missing interfaces;
+GREEN 16 adapter cases including actual Rust archive/source audit, 4 CTest
+and 35 workflow contracts. Preserve HyperShader shipped-effect render audit
+and EmuLens required GPU cases + existing optional Python-only skip; retain
+legacy OBS31 baseline workflows separately.

@@ -13,22 +13,43 @@ import native_caller as caller
 import native_sdk as sdk
 
 
-def source_package(root, output, public_name, binary, cli):
+def source_package(root, output, public_name, binary, cli, *, exporter=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", public_name):
         raise ValueError("Invalid source package name")
     subprocess.run(["git", "-C", str(root), "diff", "--quiet", "HEAD", "--", "."], check=True)
     output.mkdir()
     archive = output / (public_name + "-source.tar.gz")
-    with tempfile.TemporaryFile() as raw:
-        subprocess.run(["git", "-C", str(root), "archive", "--format=tar", "--prefix=" + public_name + "/", "HEAD"], stdout=raw, check=True)
-        raw.seek(0)
-        with archive.open("xb") as dst, gzip.GzipFile(filename="", fileobj=dst, mode="wb", mtime=0) as gz:
-            shutil.copyfileobj(raw, gz)
+    if exporter is not None:
+        exporter(root, archive, public_name)
+    else:
+        with tempfile.TemporaryFile() as raw:
+            subprocess.run(["git", "-C", str(root), "archive", "--format=tar", "--prefix=" + public_name + "/", "HEAD"], stdout=raw, check=True)
+            raw.seek(0)
+            with archive.open("xb") as dst, gzip.GzipFile(filename="", fileobj=dst, mode="wb", mtime=0) as gz:
+                shutil.copyfileobj(raw, gz)
+    if archive.is_symlink() or not archive.is_file() or archive.stat().st_size == 0:
+        raise ValueError("Missing source archive")
     (output / "SHA256SUMS").write_text(f"{sdk.digest(archive)}  {archive.name}\n", encoding="ascii", newline="\n")
     manifest = subprocess.check_output([str(cli), "payload-manifest", str(binary)])
     (output / "PAYLOAD-SHA256SUMS").write_bytes(manifest)
     sdk.run(cli, "audit-source", archive, "--binary", binary)
     return archive
+
+
+def build_configuration(hook):
+    config = getattr(hook, "LINUX_BUILD_CONFIG", "Release")
+    if config not in ("Release", "RelWithDebInfo"):
+        raise ValueError("Unsupported Linux build configuration")
+    return config
+
+
+def run_project_tests(hook, root, work, build, binary, prefix, env, minimum, config):
+    if hasattr(hook, "linux_test"):
+        hook.linux_test(root, work, build, binary, prefix, env, minimum, config)
+    else:
+        sdk.run(sys.executable, Path(__file__).with_name("native_ctest.py"), "run", "--build", build,
+                "--output", work / "ctest-evidence", "--config", config,
+                "--minimum-tests", minimum, env=env)
 
 
 def main():
@@ -47,6 +68,7 @@ def main():
     if not cli.is_file():
         raise ValueError("Shared Rust engine was not built")
     hook = caller.load_hook(root)
+    config_name = build_configuration(hook)
     flat = getattr(hook, "FLAT_LINUX_LEGACY", False)
     source = getattr(hook, "SOURCE_PACKAGE", False)
     if hook.MODULE != module or type(flat) is not bool or type(source) is not bool:
@@ -67,19 +89,26 @@ def main():
         if not re.search(rf"^#define LIBOBS_API_{name}_VER {value}$", config, re.M):
             raise ValueError("SDK API version mismatch")
     build, installed, stage = (work / p for p in ("build", "installed", "stage"))
-    sdk.run("cmake", "-S", root, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+    sdk.run("cmake", "-S", root, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=" + config_name,
             "-Dlibobs_DIR=" + str(sdk.config_dir(prefix, "libobs")),
             "-Dobs-frontend-api_DIR=" + str(sdk.config_dir(prefix, "obs-frontend-api")),
             *caller.configure_args(hook, root, work, target, version))
     sdk.run("cmake", "--build", build, "--parallel", "2")
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = os.pathsep.join([str(prefix / "lib"), str(prefix / "lib/x86_64-linux-gnu"), env.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
-    sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run", "--build", build,
-            "--output", work / "ctest-evidence", "--config", "Release", "--minimum-tests", floor, env=env)
+    if not hasattr(hook, "linux_test"):
+        run_project_tests(hook, root, work, build, None, prefix, env, int(floor), config_name)
     sdk.run("cmake", "--install", build, "--prefix", installed)
     binary = hook.stage(root, installed, stage, target, version)
     if binary != caller.layout(stage, module, target, version, flat_linux_legacy=flat)[0]:
         raise ValueError("Unexpected staged module path")
+    if hasattr(hook, "linux_test"):
+        env["PKG_CONFIG_PATH"] = os.pathsep.join([str(prefix / "lib/pkgconfig"), str(prefix / "lib/x86_64-linux-gnu/pkgconfig")])
+        env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+        home = work / "test-home"
+        home.mkdir()
+        env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"))
+        run_project_tests(hook, root, work, build, binary, prefix, env, int(floor), config_name)
     dependencies = subprocess.check_output(["ldd", str(binary)], env=env, text=True)
     (work / "ldd.txt").write_text(dependencies)
     if "not found" in dependencies:
@@ -96,7 +125,7 @@ def main():
     if not (flat and version == "32.2.0"):
         sdk.run(cli, "inspect-module", output / archive, "--module", module, "--target", target, "--obs-version", version)
     if source and version == "32.2.0":
-        source_package(root, work.parent / "plugin-ci-source", public, output / archive, cli)
+        source_package(root, work.parent / "plugin-ci-source", public, output / archive, cli, exporter=getattr(hook, "source_export", None))
 
 
 if __name__ == "__main__":

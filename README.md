@@ -1410,8 +1410,15 @@ module-directory archive inspector. Modern archives also use that
 inspector. `SOURCE_PACKAGE = True` emits a tracked-HEAD source archive on
 Linux OBS32 and cross-verifies its payload manifest against the binary.
 `OBS_CI_LOCAL_SDK` is a local-only explicit SDK override, not a hosted
-qualification or cache. Specialized Linux callers keep their own build
-hooks until equivalent behavior is qualified.
+qualification or cache. Specialized Linux callers can declare `LINUX_BUILD_CONFIG = "RelWithDebInfo"`,
+a `linux_test(root, work, build, binary, prefix, env, minimum, config)`
+post-stage test gate and a `source_export(root, archive, public_name)`
+source-selection hook. The engine still owns the pinned SDK, build/install,
+archive readback, dependency/export inspection and source/binary cross-audit.
+The post-stage gate must raise on failure and preserve caller-specific test
+floors and evidence; it runs with the pinned SDK and isolated profile.
+Without a specialized test gate the unchanged pre-stage CTest path is used.
+Do not replace a specialized test with a generic count-only assertion.
 
 For staged-module runtime tests, `native_ctest.run` also accepts exact
 `required` test names, `select_required=True` to select only those named

@@ -412,6 +412,42 @@ fi
                 linux.source_package(repo, root / "dirty", "example", binary, cli)
             self.assertFalse((root / "dirty").exists())
 
+    @unittest.skipUnless(platform.system() == "Linux", "Linux custom source policy")
+    def test_custom_source_export_preserves_policy_and_payload_audit(self):
+        import standard_linux as linux
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo, stage, output = root / "repo", root / "stage", root / "out"
+            repo.mkdir(); stage.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "LICENSE").write_bytes(b"license")
+            (repo / "AGENTS.md").write_bytes(b"internal")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"], check=True)
+            (stage / "LICENSE").write_bytes(b"license")
+            cli = ROOT / "target/debug/obs-ci"
+            binary = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
+            subprocess.run([str(cli), "pack", "--stage", str(stage), "--output", str(output), "--archive-name", binary.name], check=True, capture_output=True)
+            def exporter(source, archive, public):
+                subprocess.run(["git", "-C", str(source), "archive", "--format=tar.gz", "--prefix="+public+"/", "-o", str(archive), "HEAD", "--", "LICENSE"], check=True)
+            source = linux.source_package(repo, root / "source", "example", binary, cli, exporter=exporter)
+            with tarfile.open(source) as package:
+                self.assertEqual({m.name for m in package if m.isfile()}, {"example/LICENSE"})
+            self.assertTrue(json.loads(subprocess.check_output([str(cli), "audit-source", str(source), "--binary", str(binary)]))["payload_verified"])
+
+    def test_custom_linux_test_dispatch(self):
+        from types import SimpleNamespace
+        import standard_linux as linux
+        seen = []
+        args = (Path("root"), Path("work"), Path("build"), Path("module.so"), Path("sdk"), {"ENV": "test"}, 37, "RelWithDebInfo")
+        hook = SimpleNamespace(linux_test=lambda *v: seen.append(v))
+        linux.run_project_tests(hook, *args)
+        self.assertEqual(seen, [args])
+        self.assertEqual(linux.build_configuration(SimpleNamespace(LINUX_BUILD_CONFIG="RelWithDebInfo")), "RelWithDebInfo")
+        with self.assertRaises(ValueError):
+            linux.build_configuration(SimpleNamespace(LINUX_BUILD_CONFIG="unknown"))
+
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):
             for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
