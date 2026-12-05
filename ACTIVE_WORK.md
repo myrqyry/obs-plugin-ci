@@ -2356,3 +2356,36 @@ failed inside Qt testMacroStripBlankAreaAddMenu (300s Qt timeout,
 transport failure. Aftermarket 7/8 legs passed at check. Next: Sound,
 Chatterino12, ShaderFilter; revisit outstanding native failures and
 qualify/publish migration PRs without merging until justified.
+
+## 2026-12-04 — PR review and failure follow-up
+
+Audited eight open migration PRs, addressed all 27 outstanding threads
+and confirmed zero unresolved threads on the eight PRs at last check.
+Shared engine PR #4 `07029c5`: optional unload and pkg-config preservation,
+19 adapter + 5 CTest/Qt + 35 workflow tests passed. HyperShader #4
+`9d7859e`: actual hosted Linux failure was two interleaved debug/result
+lines despite 53 passing renders; single complete result record writes
+restore reliable parsing. Local staged 51/51 verified unique intact rows.
+EmuLens #2 `b528fdf`: logging, intentional layout policy, pinned API
+and environment docs, exact SHA equality test. Frame Rot #2 `80a1d53`
+wrong-revision rejection diagnostic RED/GREEN; #3 `6467470` clarify both
+OBS/Qt dependency roots (review suggestion to discard Qt is incorrect).
+Sight #2 `82fc11a`: older macOS-compatible locale-independent OCR parsing
+with underflow/overflow checks; MSVC visibility declaration, fail-closed
+engine diagnostics and native OCR regression. Real clean Linux native
+OBS32/ORT build 5/5 tests, local disposable ORT linker symlink; native
+Windows/macOS reruns still needed. URLSource private #1 `0a90f62`:
+fast-forward existing PR to verified shared candidate, include path,
+explicit Windows missing-module exception filename and public reviewed
+JSON literal-operator compatibility fix, case-normalized safe MIME,
+bounded EOF loop, retain last valid frame on HTTP failures, cache admission
+<=16 MiB within existing 64 MiB budget. Actual image/HTTP/fixture tests
+passed; no public repo push. Starter #1 already clean, no review changes.
+Unscene #3 was already merged externally at check; Windows inspector
+issue from prior run remains historical evidence, no further merge done.
+All seven modified PR branches pushed and reply/resolution verified,
+latest eight PRs have zero failed check conclusions at last snapshot;
+several new checks queued/in progress. No merges performed. Other
+non-PR candidate qualification errors remain: Timeline OBS33 Qt menu
+timeout, HyperDSP engine artifact DNS failure retry; track their own
+branches and evidence rather than declare them resolved.
