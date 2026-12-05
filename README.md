@@ -1386,9 +1386,53 @@ only). The selected matrix must contain at least one Windows/macOS
 leg; Linux keeps its existing caller-owned minimum and test hooks.
 The shared native adapter runs CTest after compilation, before
 installation, for RelWithDebInfo. Callers still own enabling meaningful
-tests, supplying runtime library paths, display requirements and
-platform-specific test setup through their CMake configuration.
+tests and declaring display requirements. The native adapter now owns
+SDK/Qt runtime search paths. Set `GRAPHICS_TESTS = True` in the caller
+hook to build the pinned D3D11 or OpenGL renderer and pass canonical
+`OBS_CI_TEST_GRAPHICS_MODULE` and slash-terminated `OBS_CI_TEST_CORE_DATA`
+to the test process. The test must use these paths with real libobs;
+missing renderer or effect data fails before tests. This requires a
+positive native CTest minimum. `stage_standard_install` can preserve
+standard CMake install layouts while checking declared notice and asset
+bytes, without duplicating native packaging mechanics.
 No caller features or SDK components are silently changed.
+
+For ordinary Linux CMake callers, dispatch to
+`python scripts/standard_linux.py <caller-root>` with the same native
+requirements hook. The shared adapter provisions the pinned SDK, builds,
+runs named CTests, checks exact staged payloads, verifies dynamic library
+resolution and OBS exports, and uses the Rust engine for archive writing
+and readback. Set `FLAT_LINUX_LEGACY = True` only for an existing flat
+OBS32 Linux archive contract; the shared standard stage helper takes the
+matching `flat_linux_legacy` argument. The legacy flat archive uses the
+staged ELF dependency/export checks and Rust archive readback, not the
+module-directory archive inspector. Modern archives also use that
+inspector. `SOURCE_PACKAGE = True` emits a tracked-HEAD source archive on
+Linux OBS32 and cross-verifies its payload manifest against the binary.
+`OBS_CI_LOCAL_SDK` is a local-only explicit SDK override, not a hosted
+qualification or cache. Specialized Linux callers can declare `LINUX_BUILD_CONFIG = "RelWithDebInfo"`,
+a `linux_test(root, work, build, binary, prefix, env, minimum, config)`
+post-stage test gate and a `source_export(root, archive, public_name)`
+source-selection hook. The engine still owns the pinned SDK, build/install,
+archive readback, dependency/export inspection and source/binary cross-audit.
+The post-stage gate must raise on failure and preserve caller-specific test
+floors and evidence; it runs with the pinned SDK and isolated profile.
+Without a specialized test gate the unchanged pre-stage CTest path is used.
+Do not replace a specialized test with a generic count-only assertion. For callers with installed-package
+functional probes, `verify_archive(root, work, build, archive, version, env)`
+runs after archive readback/inspection and before source export. The shared
+CTest runner supports an explicit per-case timeout; `qt_report.py` checks
+actual named Qt Test functions when a single CTest hides a larger Qt suite.
+Both gates fail on missing, duplicate, failed or skipped required cases.
+
+For staged-module runtime tests, `native_ctest.run` also accepts exact
+`required` test names, `select_required=True` to select only those named
+cases, and an explicit subprocess environment. It rejects missing, disabled,
+failed, duplicate or skipped cases and records the observed inventory and
+JUnit bytes. `native_sdk.library_environment` supplies pinned runtime search
+paths with an optional isolated profile, without requiring a Qt GUI backend.
+This supports starter-generated module-load tests after staging as well as
+ordinary native CTest suites; caller-specific module/data paths remain local.
 
 The standalone runner can also be used with a configured and built
 CMake test tree:

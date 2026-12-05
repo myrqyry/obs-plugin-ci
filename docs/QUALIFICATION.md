@@ -118,3 +118,36 @@ runner spending/eligibility is not inferred from a green historical run.
 
 No release, automatic migration, production caller pin change or installation
 into a user's live OBS profile is implied by this documentation.
+
+### Native graphics environment candidate
+
+Unscene exposed missing SDK graphics/data provisioning and a debug-symbol
+path collision. Shared native adapter now owns the renderer build target,
+exact Release output, Qt/SDK runtime paths and slash-terminated effect data,
+plus standard CMake staging with required notice bytes. Local regression
+fixtures and workflow/CTest tests pass; Windows/macOS hosted evidence is
+required before broad adoption.
+
+Run [47468234932](https://github.com/myrqyry/unscene/actions/runs/47468234932)
+qualified all four shared engine producers and both Linux plus all four
+macOS caller legs at pin `4664574`. Both Windows legs passed 21/22 tests,
+including the real canvas graphics test; only the enlarged-font inspector
+layout remained red. The next standard Linux caller adapter preserves
+Unscene's flat legacy archive and source manifest contract; its new
+revision requires separate hosted qualification.
+
+### Consumer adoption evidence (December 4, 2026)
+
+- Starter [47472424690](https://github.com/myrqyry/obs-plugin/actions/runs/47472424690): all three OBS32 native legs passed at `b3f5169`.
+- Frame Rot [47472431488](https://github.com/myrqyry/framerot/actions/runs/47472431488): all eight matrix legs passed at `b3f5169`.
+- HyperShader [47473297228](https://github.com/myrqyry/hypershader/actions/runs/47473297228): all eight matrix legs passed at `d97fd3f`; local Linux OBS32 also rendered 51/51 effects.
+- Sight [47472427774](https://github.com/myrqyry/live-latent-lab.sight/actions/runs/47472427774): Linux legs passed; six native legs failed source compilation (MSVC GNU visibility attribute and macOS floating-point from_chars availability), not the shared test gate.
+- Timeline `a032bd7` and Aftermarket `25fb9b6` pin `47121f8`; local clean OBS32 qualification passed 141 Qt functions and 57 CTests respectively, archive and inspection included. Hosted runs [47474411845](https://github.com/myrqyry/timeline/actions/runs/47474411845) and [47474494196](https://github.com/myrqyry/aftermarket/actions/runs/47474494196) started. Aftermarket retains the cached SDK path and restart-helper byte/mode validation; local run used an explicit previously built SDK, not hosted cache evidence.
+
+These results are per-revision evidence, not certification of unrelated local feature branches, release assets, or production installations.
+
+- EmuLens [47473332536](https://github.com/myrqyry/emulens/actions/runs/47473332536): all eight matrix legs passed at `d97fd3f`; local Linux OBS32 had 55 executed tests and the previously declared optional Python-only skip.
+
+- HyperDSP `55337be` at `47121f8`: clean local OBS32 build, exact 68/68 CTest inventory, actual extracted module speech and LADSPA probes, 11 presets and 392 payload hashes verified. [Hosted run 47474677471](https://github.com/myrqyry/hyperdsp/actions/runs/47474677471) started.
+
+- URLSource private development candidate `344803b`, Retro Effects `35aa9c6`, and Streaming Media Source `d7e6562` pin `d7d358f`. Local clean OBS32 verified 3/3 real policy/state/snapshot gates, 25/25 codec/glyph tests, and 12/12 streaming tests respectively, with 3/38/5 regular-file inspected archives. Streaming's final pin selection additionally downloaded and checked the actual OBS32/33 WebSocket headers. Hosted runs [URLSource](https://github.com/myrqyry/obs-urlsource-dev/actions/runs/47476282381), [Retro Effects](https://github.com/myrqyry/obs-retro-effects/actions/runs/47476364747), [Streaming Media](https://github.com/myrqyry/streaming-media-source/actions/runs/47476415439) launched. The URLSource public repository already uses verified engine transport; private source remains private.

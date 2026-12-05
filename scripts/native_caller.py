@@ -9,18 +9,21 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import sys
 
 import native_sdk as sdk
 
 
-def layout(stage, module, target, version):
+def layout(stage, module, target, version, *, flat_linux_legacy=False):
     sdk.sdk_pin(version)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", module):
         raise ValueError("Invalid module name")
-    if target == "windows-x64":
-        root = stage / module
-        binary = root / "bin/64bit" / (module + ".dll") if version == "32.2.0" else root / (module + ".dll")
+    if target in ("windows-x64", "linux-x86_64"):
+        flat = target == "linux-x86_64" and version == "32.2.0" and flat_linux_legacy
+        root = stage if flat else stage / module
+        extension = ".dll" if target == "windows-x64" else ".so"
+        binary = root / "bin/64bit" / (module + extension) if version == "32.2.0" else root / (module + extension)
         return binary, root / "data", root / "LICENSE"
     if target in ("macos-arm64", "macos-x86_64"):
         contents = stage / (module + ".plugin") / "Contents"
@@ -28,8 +31,8 @@ def layout(stage, module, target, version):
     raise ValueError("Unsupported native target")
 
 
-def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE"):
-    binary, data, notice = layout(stage, module, target, version)
+def verify_payload(stage, module, target, version, assets, license_bytes, *, license_name="LICENSE", notices=None, flat_linux_legacy=False):
+    binary, data, notice = layout(stage, module, target, version, flat_linux_legacy=flat_linux_legacy)
     notice = notice.with_name(license_name)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError("Missing native module")
@@ -38,6 +41,13 @@ def verify_payload(stage, module, target, version, assets, license_bytes, *, lic
     expected = {binary}
     if license_bytes is not None:
         expected.add(notice)
+    for name, value in (notices or {}).items():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name == license_name:
+            raise ValueError(f"Invalid notice filename: {name}")
+        path = notice.with_name(name)
+        if not path.is_file() or path.read_bytes() != value:
+            raise ValueError(f"Missing or changed notice: {name}")
+        expected.add(path)
     for name, value in assets.items():
         path = data / name
         if not path.is_file() or path.read_bytes() != value:
@@ -56,6 +66,17 @@ def verify_payload(stage, module, target, version, assets, license_bytes, *, lic
     if actual != expected:
         raise ValueError(f"Unexpected native package files: {actual ^ expected}")
     return binary
+
+
+def stage_standard_install(installed, stage, module, target, version, license_bytes, *, notices=None, assets=None, flat_linux_legacy=False):
+    """Preserve CMake's installed files, adding the required Windows/Linux module enclosure."""
+    layout(stage, module, target, version, flat_linux_legacy=flat_linux_legacy)  # validate before writing
+    if stage.exists() or stage.is_symlink():
+        raise ValueError("Stage already exists")
+    enclosed = target == "windows-x64" or (target == "linux-x86_64" and not (version == "32.2.0" and flat_linux_legacy))
+    destination = stage / module if enclosed else stage
+    shutil.copytree(installed, destination, symlinks=True)
+    return verify_payload(stage, module, target, version, assets or {}, license_bytes, notices=notices, flat_linux_legacy=flat_linux_legacy)
 
 
 def load_hook(root):
@@ -80,6 +101,13 @@ def configure_args(hook, root, work, target, version):
     return args
 
 
+def native_test_timeout(hook):
+    value = getattr(hook, "NATIVE_TEST_TIMEOUT", 120)
+    if type(value) is not int or not 1 <= value <= 900:
+        raise ValueError("Invalid native CTest per-case timeout")
+    return value
+
+
 def main():
     root = Path(sys.argv[1]).resolve()
     module, target, version, archive = (os.environ[k] for k in ("MODULE", "TARGET", "OBS_VERSION", "ARCHIVE"))
@@ -99,7 +127,11 @@ def main():
     hook = load_hook(root)
     if hook.MODULE != module:
         raise ValueError("Caller module mismatch")
-    work = Path(os.environ["RUNNER_TEMP"]) / "native-caller"
+    timeout = native_test_timeout(hook)
+    graphics = getattr(hook, "GRAPHICS_TESTS", False)
+    if type(graphics) is not bool or (graphics and not int(minimum)):
+        raise ValueError("GRAPHICS_TESTS requires a positive native CTest minimum")
+    work = Path(os.environ["RUNNER_TEMP"]).resolve() / "native-caller"
     work.mkdir()
     obs = sdk.source_archive(work, version)
     sdk.patch_obs_sdk(obs, target, version)
@@ -110,7 +142,7 @@ def main():
         "-DENABLE_PLUGINS=OFF", "-DENABLE_FRONTEND=OFF",
         "-DENABLE_SCRIPTING=OFF", "-DENABLE_BROWSER=OFF")
     sdk.run("cmake", "--build", obs_build, "--config", "Release",
-            "--target", "obs-frontend-api", "--parallel", "4")
+            "--target", *sdk.build_targets(target, graphics), "--parallel", "4")
     sdk.run("cmake", "--install", obs_build, "--config", "Release",
             "--component", "Development", "--prefix", prefix)
     deps = sdk.dependency_dirs(obs, target, version)
@@ -125,9 +157,10 @@ def main():
             *configure_args(hook, root, work, target, version))
     sdk.run("cmake", "--build", build, "--config", "RelWithDebInfo", "--parallel", "4")
     if int(minimum):
+        env = sdk.test_environment(prefix, deps, target, obs, obs_build, graphics=graphics)
         sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run",
                 "--build", build, "--output", work / "ctest-evidence",
-                "--config", "RelWithDebInfo", "--minimum-tests", minimum)
+                "--config", "RelWithDebInfo", "--minimum-tests", minimum, "--test-timeout", str(timeout), env=env)
 
     sdk.run("cmake", "--install", build, "--config", "RelWithDebInfo", "--prefix", installed)
     binary = hook.stage(root, installed, stage, target, version)

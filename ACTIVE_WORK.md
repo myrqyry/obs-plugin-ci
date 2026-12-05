@@ -2218,3 +2218,141 @@ SDK dependency trace tests initially failed because TMPDIR was
 with normal /tmp. Optional TSan negative control not enabled.
 User explicitly requested documentation and push shared main; no
 production caller migration, release, or extra caller branch push.
+
+## 2026-12-04 — Shared native test infrastructure / Unscene consumer
+
+Unscene PR #3 run47465563354 confirms both Linux legs pass, Windows row
+tests now pass, four macOS jobs collide with renderer dSYM files, Windows
+canvas fails locating effects (upstream check_path concatenates path + name
+without a separator), and Windows inspector still exceeds viewport.
+Centralize native renderer targets, exact Release output discovery, canonical
+slash-terminated core data path, Qt/SDK subprocess runtime environment and
+standard CMake stage/notice verification in existing native_sdk/native_caller
+adapters. Opt in through GRAPHICS_TESTS and native CTest floor. RED missing
+shared functions; GREEN 9 native caller, 3 native CTest, 35 workflow tests.
+No broad caller migration or hosted claim. Pilot Unscene with preserved full
+matrix, source archive and exact payload. Maintain flat legacy Linux archive
+contract until shared Rust packaging supports it without changing layout.
+
+## 2026-12-04 — Native hosted evidence and standard Linux adapter
+
+Unscene run 47468234932 at caller 0c78356 / engine 4664574: four shared
+engine producers passed; Linux 2/2, macOS ARM/Intel 4/4 passed; both
+Windows legs passed actual canvas/row tests but failed only wide-font
+inspector (322 > 276). No renderer/runtime setup failure remains in the
+eight-row run. Added standard_linux.py for simple CMake callers, sharing
+SDK, CTest, exact payload staging, Rust pack/readback and source audit.
+Explicit flat legacy Linux layout preserves current archive member names;
+ELF dependency/export checks are performed on staged module, not the
+enclosed-layout archive inspector. RED missing flat layout/source helpers,
+GREEN 13 adapter tests incl real Rust pack/source cross-audit and 3 CTest
+runner tests. Host qualification of new adapter remains distinct.
+
+## 2026-12-04 — Coordinated consumer migration
+
+Latest Unscene hosted run 47469679155: all four shared engine producers,
+both standard Linux legs and four macOS legs passed. Windows inspector
+remains the only failure (279>276); no shared infrastructure failure.
+Audit identified old per-leg engine transport, duplicated SDK bootstrap
+and test execution across consumer repositories. Move reusable staged
+module test execution (exact selected names and evidence, explicit env)
+and isolated pinned native library search paths into shared engine for
+OBS starter. RED missing API; GREEN 4 native CTest and 14 native caller
+contract tests. Do not overwrite other active branches, preserve native
+tests, source and asset policy, and qualify candidate pins before merge.
+
+## 2026-12-04 — Specialized shader consumer migration
+
+Extend standard Linux caller with validated RelWithDebInfo selection,
+post-stage plugin-owned functional gate and custom committed-source exporter.
+The shared engine continues to own SDK/build/stage/pack/inspect and source
+manifest cross-audit. Ordinary CTest path unchanged. RED missing interfaces;
+GREEN 16 adapter cases including actual Rust archive/source audit, 4 CTest
+and 35 workflow contracts. Preserve HyperShader shipped-effect render audit
+and EmuLens required GPU cases + existing optional Python-only skip; retain
+legacy OBS31 baseline workflows separately.
+
+### Consumer verification and continuation
+
+HyperShader candidate ac1f618 and EmuLens d0d1cec both pin d97fd3f.
+Local actual OBS32.2 SDK builds through standard Linux entry: HyperShader
+51/51 shipped effects rendered, 202 binary payload hashes; EmuLens 55
+executed tests passed of 56 (existing optional PythonIntegrationTest
+skipped), 76 payload hashes, all required GPU cases and source privacy
+checks. Both Rust source/binary cross-audits passed. GitHub qualification
+runs 47473297228 and 47473332536 launched on dedicated branches, not main.
+EmuLens initial dispatch rejected a leftover placeholder pin, corrected
+before second dispatch; floor remains 56, not stale assertion 54.
+Starter run 47472424690 passed all three OBS32 native legs. Frame Rot
+47472431488 seven plugin legs passed, Intel macOS OBS33 pending at check.
+Sight run 47472427774 revealed plugin source portability errors before
+CTest: macOS 13 deployment target cannot use floating-point from_chars
+introduced in macOS 26; MSVC rejects GNU visibility attribute in
+fast-face-detector.hpp. Fix source with portable regression and rerun
+without changing deployment target or test coverage. Unscene Windows
+inspector remains 279>276; do not classify these as engine failures.
+Remaining consumers: HyperDSP, Timeline, Aftermarket (active edits in
+original worktrees), URLSource, Retro Effects, Streaming Media, Sound,
+Chatterino12, ShaderFilter. Work in isolated qualification branches;
+retain baseline workflows and specialized test/packaging policy until
+replacement is qualified.
+
+## 2026-12-04 — DSP and Qt consumers
+
+Frame Rot candidate 47472431488 passed all eight plugin legs.
+Add shared Qt function-report gate (not outer CTest count), bounded
+per-test timeout and post-archive runtime callback to standard Linux
+caller. RED missing functions; GREEN 5 CTest/Qt and 17 adapter
+regression tests, 35 workflow contracts. Use isolated worktrees from
+remote main for HyperDSP, Timeline, Aftermarket, preserving local
+feature work and existing PRs.
+
+### DSP/Qt qualification results
+
+Shared engine candidate `47121f8` pushed. Timeline `a032bd7`: actual local
+OBS32 build, 141/141 Qt functions, 3-file verified package; hosted run
+47474411845. Aftermarket `25fb9b6`: 57/57 CTests and 4-file verified
+package, extracted restart helper executable mode and notices checked;
+hosted run 47474494196 (cache still enabled; local explicit SDK run is
+not cache qualification). HyperDSP `55337be`: all 68/68 exact inventory
+CTest cases pass, real extracted speech runtime and LADSPA catalog/scanner
+and effect CLI pass, 11 presets checked, 392 source/binary payload hashes
+cross-audited; hosted run 47474677471. All candidates pushed; no merges.
+Original HyperDSP and Timeline feature worktrees and Aftermarket local
+commits untouched. Frame Rot, HyperShader and EmuLens complete hosted
+8/8 at their respective pins; starter 3/3 OBS32 native. Sight and Unscene
+source portability/inspector issues remain. Next: URLSource, Retro Effects,
+Streaming Media, then Sound/Chatterino12/ShaderFilter, with exact consumer
+policies preserved.
+
+## 2026-12-04 — URLSource, Retro Effects, Streaming Media
+
+Shared engine `d7d358f` adds bounded native CTest timeout hook; 18 adapter,
+5 CTest/Qt and 35 workflow regressions pass. URLSource private development
+candidate `344803b` based on PR #1 head `93496f0`: verified shared checkout,
+transport, SDK cache and missing JSON include path fix; actual local OBS32
+HTTP/TLS, worker-state and snapshot gates all pass and 3-file package
+inspected. Pushed only to private dev remote; public branch already uses
+shared transport/cache and is unchanged. Hosted 47476282381.
+Retro Effects `35aa9c6` from public main: shared named CTest evidence
+retains exact glyph atlas gate, SDK cache, separate codec/release workflows.
+Local 25/25 incl real renders, 36 assets, 38-file inspected package; hosted
+47476364747. Initial gh dispatch selected fork upstream; corrected using
+explicit repository.
+Streaming Media `d7e6562` on top of local notice fix b14e2a2: remove five
+duplicate SDK/build/test scripts, use standard Linux and native adapters,
+12 Linux and 11 native minimums, actual Linux async-image gate, preserve
+60/90s timeouts, four license notices, public package name and native
+module identity. Local `027bc63` clean OBS32 build 12/12, 5-file archive
+inspected. Follow-up refactors pure pin selection after pre-push policy
+rejected mock import; real downloads verified both OBS version digests
+and configure options at final revision. Hosted 47476415439.
+All three candidates pushed, no merges/releases. Local tests used existing
+pinned SDK, not hosted cache evidence. HyperDSP first attempt failed at
+Intel Mac engine artifact upload ENOTFOUND before plugin jobs; failed-job
+rerun requested, attempt 2 queued. Timeline run 47474411845 Linux OBS33
+failed inside Qt testMacroStripBlankAreaAddMenu (300s Qt timeout,
+109 passed); source-level test issue to investigate, not shared engine
+transport failure. Aftermarket 7/8 legs passed at check. Next: Sound,
+Chatterino12, ShaderFilter; revisit outstanding native failures and
+qualify/publish migration PRs without merging until justified.

@@ -1,4 +1,9 @@
 import importlib.util
+import hashlib
+import http.server
+import threading
+import time
+from contextlib import contextmanager
 import json
 import os
 import shutil
@@ -14,7 +19,54 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_caller as caller
 
+@contextmanager
+def local_server(payload, *, delay_first=False):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.server.requests += 1
+            if delay_first and self.server.requests == 1:
+                # Let the client's real socket read time out before retry.
+                time.sleep(0.5)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.requests = 0
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
 class NativeCallerTests(unittest.TestCase):
+    def test_download_retries_timeout_and_checks_digest(self):
+        payload = b"pinned archive"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as temp, local_server(payload, delay_first=True) as server:
+            target = Path(temp) / "source.tar.gz"
+            caller.sdk.download(f"http://127.0.0.1:{server.server_port}/source", target, expected, timeout=0.2)
+            self.assertEqual(server.requests, 2)
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(list(Path(temp).iterdir()), [target])
+
+    def test_download_does_not_publish_corrupt_bytes(self):
+        with tempfile.TemporaryDirectory() as temp, local_server(b"bad") as server:
+            target = Path(temp) / "source.tar.gz"
+            with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                caller.sdk.download(f"http://127.0.0.1:{server.server_port}/source", target, "0" * 64)
+            self.assertEqual(server.requests, 1)
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+
     @unittest.skipUnless(platform.system() == "Linux", "Linux caller entrypoint")
     def test_linux_public_alias_preserves_module_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,6 +269,56 @@ fi
                     self.assertIn(reason, result.stderr)
                     self.assertFalse(work.exists())
 
+    def test_isolated_headless_sdk_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            prefix, dep, qt, profile = (root / p for p in ("sdk", "dep", "qt", "profile"))
+            for p in (prefix / "bin/64bit", dep / "lib", qt / "lib", prefix / "Frameworks", profile):
+                p.mkdir(parents=True, exist_ok=True)
+            env = caller.sdk.library_environment(prefix, (dep, qt), "windows-x64", profile=profile)
+            self.assertEqual(env["HOME"], str(profile))
+            self.assertEqual(env["APPDATA"], str(profile / "appdata"))
+            self.assertIn(str(dep / "lib"), env["PATH"].split(os.pathsep))
+            mac = caller.sdk.library_environment(prefix, (dep, qt), "macos-arm64", profile=profile)
+            self.assertIn(str(prefix / "Frameworks"), mac["DYLD_FRAMEWORK_PATH"].split(os.pathsep))
+            self.assertIn(str(qt / "lib"), mac["DYLD_LIBRARY_PATH"].split(os.pathsep))
+
+    def test_graphics_sdk_environment(self):
+        for target, renderer, filename, qpa in (
+            ("windows-x64", "libobs-d3d11", "libobs-d3d11.dll", "minimal"),
+            ("macos-arm64", "libobs-opengl", "libobs-opengl.dylib", "offscreen"),
+            ("macos-x86_64", "libobs-opengl", "libobs-opengl.dylib", "offscreen"),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                build, source, prefix = root / "build", root / "obs", root / "sdk"
+                dep, qt = root / "dep", root / "qt"
+                self.assertEqual(caller.sdk.build_targets(target, False), ["obs-frontend-api"])
+                self.assertEqual(caller.sdk.build_targets(target, True), ["obs-frontend-api", renderer])
+                module = build / renderer / "Release" / filename
+                module.parent.mkdir(parents=True)
+                # A macOS dSYM contains a same-named DWARF file, not a renderer.
+                debug = module.parent / (filename + ".dSYM") / "Contents/Resources/DWARF" / filename
+                debug.parent.mkdir(parents=True)
+                debug.write_bytes(b"debug")
+                with self.assertRaises(RuntimeError):
+                    caller.sdk.graphics_binary(build, target)
+                module.write_bytes(b"native")
+                self.assertEqual(caller.sdk.graphics_binary(build, target), module.resolve())
+                effects = source / "libobs/data"
+                effects.mkdir(parents=True)
+                platforms = qt / "plugins/platforms"
+                platforms.mkdir(parents=True)
+                (platforms / "qminimal.dll").touch()
+                with self.assertRaises(RuntimeError):
+                    caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=True)
+                (effects / "default.effect").write_text("fixture")
+                env = caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=True)
+                self.assertEqual(env["QT_QPA_PLATFORM"], qpa)
+                self.assertEqual(env["OBS_CI_TEST_GRAPHICS_MODULE"], module.resolve().as_posix())
+                self.assertEqual(env["OBS_CI_TEST_CORE_DATA"], effects.resolve().as_posix() + "/")
+                self.assertNotIn("OBS_CI_TEST_GRAPHICS_MODULE", caller.sdk.test_environment(prefix, (dep, qt), target, source, build, graphics=False))
+
     def test_configure_hook_contract(self):
         from types import SimpleNamespace
         args = (Path("caller"), Path("work"), "windows-x64", "32.2.0")
@@ -225,6 +327,157 @@ fi
                 caller.configure_args(SimpleNamespace(configure=lambda *a: value), *args)
         hook = SimpleNamespace(configure=lambda *a: iter(["-DFOO=ON", "-DBAR=OFF"]))
         self.assertEqual(caller.configure_args(hook, *args), ["-DFOO=ON", "-DBAR=OFF"])
+
+    def test_standard_install_notices(self):
+        for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
+            for version in ("32.2.0", "33.0.3"):
+                with self.subTest(target=target, version=version), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp).resolve()
+                    installed, stage = root / "installed", root / "stage"
+                    binary, _, notice = caller.layout(installed, "example", target, version)
+                    if target == "windows-x64":
+                        binary = installed / binary.relative_to(installed / "example")
+                        notice = installed / "LICENSE"
+                    binary.parent.mkdir(parents=True)
+                    binary.write_bytes(b"fixture")
+                    notice.parent.mkdir(parents=True, exist_ok=True)
+                    notice.write_bytes(b"license")
+                    extra = notice.with_name("NOTICE.md")
+                    extra.write_bytes(b"notice")
+                    if target.startswith("macos-"):
+                        (binary.parent.parent / "Info.plist").write_bytes(plistlib.dumps(
+                            {"CFBundleExecutable": "example", "CFBundlePackageType": "BNDL"}))
+                    expected = caller.layout(stage, "example", target, version)[0]
+                    self.assertEqual(caller.stage_standard_install(installed, stage, "example", target, version,
+                        b"license", notices={"NOTICE.md": b"notice"}), expected)
+                    self.assertEqual(expected.read_bytes(), b"fixture")
+                    extra.write_bytes(b"altered")
+                    with self.assertRaises(ValueError):
+                        caller.stage_standard_install(installed, root / "bad", "example", target, version,
+                            b"license", notices={"NOTICE.md": b"notice"})
+                    extra.write_bytes(b"notice")
+                    (installed / "unwanted.pdb").touch()
+                    with self.assertRaises(ValueError):
+                        caller.stage_standard_install(installed, root / "extra", "example", target, version,
+                            b"license", notices={"NOTICE.md": b"notice"})
+
+    def test_standard_linux_layout_preserves_flat_legacy(self):
+        for version, module_path in (("32.2.0", "bin/64bit/example.so"),
+                                     ("33.0.3", "example/example.so")):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                installed, stage = root / "installed", root / "stage"
+                binary = installed / ("bin/64bit/example.so" if version == "32.2.0" else "example.so")
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"native")
+                (installed / "LICENSE").write_bytes(b"license")
+                (installed / "NOTICE.md").write_bytes(b"notice")
+                result = caller.stage_standard_install(installed, stage, "example", "linux-x86_64", version,
+                    b"license", notices={"NOTICE.md": b"notice"}, flat_linux_legacy=True)
+                self.assertEqual(result.relative_to(stage).as_posix(), module_path)
+                self.assertEqual(len(list(p for p in stage.rglob("*") if p.is_file())), 3)
+                (installed / "unexpected").touch()
+                with self.assertRaises(ValueError):
+                    caller.stage_standard_install(installed, root / "bad", "example", "linux-x86_64", version,
+                        b"license", notices={"NOTICE.md": b"notice"}, flat_linux_legacy=True)
+
+    @unittest.skipUnless(platform.system() == "Linux", "Linux source package")
+    def test_standard_linux_source_matches_flat_binary(self):
+        import standard_linux as linux
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo, stage, output = root / "repo", root / "stage", root / "out"
+            repo.mkdir(); stage.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "LICENSE").write_bytes(b"license")
+            (repo / "main.c").write_bytes(b"code")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"], check=True)
+            (repo / "untracked").write_bytes(b"not source")
+            (stage / "bin/64bit").mkdir(parents=True)
+            (stage / "bin/64bit/example.so").write_bytes(b"native")
+            (stage / "LICENSE").write_bytes(b"license")
+            cli = ROOT / "target/debug/obs-ci"
+            binary = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
+            subprocess.run([str(cli), "pack", "--stage", str(stage), "--output", str(output), "--archive-name", binary.name], check=True, capture_output=True)
+            source = linux.source_package(repo, root / "source", "example", binary, cli)
+            with tarfile.open(source) as package:
+                self.assertEqual({m.name for m in package if m.isfile()}, {"example/LICENSE", "example/main.c"})
+            report = json.loads(subprocess.check_output([str(cli), "audit-source", str(source), "--binary", str(binary)]))
+            self.assertTrue(report["payload_verified"])
+            self.assertEqual(report["payload_entries"], 2)
+            (repo / "main.c").write_bytes(b"dirty")
+            with self.assertRaises(subprocess.CalledProcessError):
+                linux.source_package(repo, root / "dirty", "example", binary, cli)
+            self.assertFalse((root / "dirty").exists())
+
+    @unittest.skipUnless(platform.system() == "Linux", "Linux custom source policy")
+    def test_custom_source_export_preserves_policy_and_payload_audit(self):
+        import standard_linux as linux
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo, stage, output = root / "repo", root / "stage", root / "out"
+            repo.mkdir(); stage.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "LICENSE").write_bytes(b"license")
+            (repo / "AGENTS.md").write_bytes(b"internal")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"], check=True)
+            (stage / "LICENSE").write_bytes(b"license")
+            cli = ROOT / "target/debug/obs-ci"
+            binary = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
+            subprocess.run([str(cli), "pack", "--stage", str(stage), "--output", str(output), "--archive-name", binary.name], check=True, capture_output=True)
+            def exporter(source, archive, public):
+                subprocess.run(["git", "-C", str(source), "archive", "--format=tar.gz", "--prefix="+public+"/", "-o", str(archive), "HEAD", "--", "LICENSE"], check=True)
+            source = linux.source_package(repo, root / "source", "example", binary, cli, exporter=exporter)
+            with tarfile.open(source) as package:
+                self.assertEqual({m.name for m in package if m.isfile()}, {"example/LICENSE"})
+            self.assertTrue(json.loads(subprocess.check_output([str(cli), "audit-source", str(source), "--binary", str(binary)]))["payload_verified"])
+
+    def test_custom_linux_test_dispatch(self):
+        from types import SimpleNamespace
+        import standard_linux as linux
+        seen = []
+        args = (Path("root"), Path("work"), Path("build"), Path("module.so"), Path("sdk"), {"ENV": "test"}, 37, "RelWithDebInfo")
+        hook = SimpleNamespace(linux_test=lambda *v: seen.append(v))
+        linux.run_project_tests(hook, *args)
+        self.assertEqual(seen, [args])
+        self.assertEqual(linux.build_configuration(SimpleNamespace(LINUX_BUILD_CONFIG="RelWithDebInfo")), "RelWithDebInfo")
+        with self.assertRaises(ValueError):
+            linux.build_configuration(SimpleNamespace(LINUX_BUILD_CONFIG="unknown"))
+
+    def test_post_archive_verification_receives_exact_artifact(self):
+        from types import SimpleNamespace
+        import standard_linux as linux
+        seen = []
+        args = (Path("root"), Path("work"), Path("build"), Path("package.tar.gz"), "32.2.0", {"SDK": "pinned"})
+        linux.verify_project_archive(SimpleNamespace(verify_archive=lambda *v: seen.append(v)), *args)
+        self.assertEqual(seen, [args])
+        linux.verify_project_archive(SimpleNamespace(), *args)
+        def reject(*args):
+            raise ValueError("package runtime failed")
+        with self.assertRaisesRegex(ValueError, "package runtime failed"):
+            linux.verify_project_archive(SimpleNamespace(verify_archive=reject), *args)
+
+    def test_standard_linux_optional_unload_and_pkg_config_path(self):
+        import standard_linux as linux
+        symbols = "0001 T obs_module_load\n0002 T obs_module_set_pointer\n0003 T obs_module_ver\n"
+        linux.verify_exports(symbols)
+        with self.assertRaisesRegex(ValueError, "obs_module_ver"):
+            linux.verify_exports(symbols.replace("obs_module_ver", "unrelated"))
+        prefix = Path("sdk")
+        env = linux.post_stage_environment({"PKG_CONFIG_PATH": "existing"}, prefix)
+        self.assertEqual(env["PKG_CONFIG_PATH"].split(os.pathsep), [str(prefix / "lib/pkgconfig"), str(prefix / "lib/x86_64-linux-gnu/pkgconfig"), "existing"])
+
+    def test_native_timeout_contract(self):
+        from types import SimpleNamespace
+        self.assertEqual(caller.native_test_timeout(SimpleNamespace()), 120)
+        self.assertEqual(caller.native_test_timeout(SimpleNamespace(NATIVE_TEST_TIMEOUT=90)), 90)
+        for invalid in (0, 901, True, "90"):
+            with self.assertRaises(ValueError):
+                caller.native_test_timeout(SimpleNamespace(NATIVE_TEST_TIMEOUT=invalid))
 
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):
@@ -254,7 +507,7 @@ fi
             with self.assertRaises(ValueError):
                 caller.layout(stage, "../escape", "windows-x64", "33.0.3")
             with self.assertRaises(ValueError):
-                caller.layout(stage, "example", "linux-x86_64", "32.2.0")
+                caller.layout(stage, "example", "linux-arm64", "32.2.0")
             with self.assertRaises(ValueError):
                 caller.layout(stage, "example", "windows-x64", "31.0.0")
             binary, data, notice = caller.layout(stage, "example", "macos-arm64", "33.0.3")
