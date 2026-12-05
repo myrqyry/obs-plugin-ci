@@ -2324,3 +2324,35 @@ commits untouched. Frame Rot, HyperShader and EmuLens complete hosted
 source portability/inspector issues remain. Next: URLSource, Retro Effects,
 Streaming Media, then Sound/Chatterino12/ShaderFilter, with exact consumer
 policies preserved.
+
+## 2026-12-04 — URLSource, Retro Effects, Streaming Media
+
+Shared engine `d7d358f` adds bounded native CTest timeout hook; 18 adapter,
+5 CTest/Qt and 35 workflow regressions pass. URLSource private development
+candidate `344803b` based on PR #1 head `93496f0`: verified shared checkout,
+transport, SDK cache and missing JSON include path fix; actual local OBS32
+HTTP/TLS, worker-state and snapshot gates all pass and 3-file package
+inspected. Pushed only to private dev remote; public branch already uses
+shared transport/cache and is unchanged. Hosted 47476282381.
+Retro Effects `35aa9c6` from public main: shared named CTest evidence
+retains exact glyph atlas gate, SDK cache, separate codec/release workflows.
+Local 25/25 incl real renders, 36 assets, 38-file inspected package; hosted
+47476364747. Initial gh dispatch selected fork upstream; corrected using
+explicit repository.
+Streaming Media `d7e6562` on top of local notice fix b14e2a2: remove five
+duplicate SDK/build/test scripts, use standard Linux and native adapters,
+12 Linux and 11 native minimums, actual Linux async-image gate, preserve
+60/90s timeouts, four license notices, public package name and native
+module identity. Local `027bc63` clean OBS32 build 12/12, 5-file archive
+inspected. Follow-up refactors pure pin selection after pre-push policy
+rejected mock import; real downloads verified both OBS version digests
+and configure options at final revision. Hosted 47476415439.
+All three candidates pushed, no merges/releases. Local tests used existing
+pinned SDK, not hosted cache evidence. HyperDSP first attempt failed at
+Intel Mac engine artifact upload ENOTFOUND before plugin jobs; failed-job
+rerun requested, attempt 2 queued. Timeline run 47474411845 Linux OBS33
+failed inside Qt testMacroStripBlankAreaAddMenu (300s Qt timeout,
+109 passed); source-level test issue to investigate, not shared engine
+transport failure. Aftermarket 7/8 legs passed at check. Next: Sound,
+Chatterino12, ShaderFilter; revisit outstanding native failures and
+qualify/publish migration PRs without merging until justified.
