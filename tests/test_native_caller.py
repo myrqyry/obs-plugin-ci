@@ -461,6 +461,14 @@ fi
         with self.assertRaisesRegex(ValueError, "package runtime failed"):
             linux.verify_project_archive(SimpleNamespace(verify_archive=reject), *args)
 
+    def test_native_timeout_contract(self):
+        from types import SimpleNamespace
+        self.assertEqual(caller.native_test_timeout(SimpleNamespace()), 120)
+        self.assertEqual(caller.native_test_timeout(SimpleNamespace(NATIVE_TEST_TIMEOUT=90)), 90)
+        for invalid in (0, 901, True, "90"):
+            with self.assertRaises(ValueError):
+                caller.native_test_timeout(SimpleNamespace(NATIVE_TEST_TIMEOUT=invalid))
+
     def test_native_layouts(self):
         for version in ("32.2.0", "33.0.3"):
             for target in ("windows-x64", "macos-arm64", "macos-x86_64"):

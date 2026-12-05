@@ -101,6 +101,13 @@ def configure_args(hook, root, work, target, version):
     return args
 
 
+def native_test_timeout(hook):
+    value = getattr(hook, "NATIVE_TEST_TIMEOUT", 120)
+    if type(value) is not int or not 1 <= value <= 900:
+        raise ValueError("Invalid native CTest per-case timeout")
+    return value
+
+
 def main():
     root = Path(sys.argv[1]).resolve()
     module, target, version, archive = (os.environ[k] for k in ("MODULE", "TARGET", "OBS_VERSION", "ARCHIVE"))
@@ -120,6 +127,7 @@ def main():
     hook = load_hook(root)
     if hook.MODULE != module:
         raise ValueError("Caller module mismatch")
+    timeout = native_test_timeout(hook)
     graphics = getattr(hook, "GRAPHICS_TESTS", False)
     if type(graphics) is not bool or (graphics and not int(minimum)):
         raise ValueError("GRAPHICS_TESTS requires a positive native CTest minimum")
@@ -152,7 +160,7 @@ def main():
         env = sdk.test_environment(prefix, deps, target, obs, obs_build, graphics=graphics)
         sdk.run(sys.executable, engine / "scripts/native_ctest.py", "run",
                 "--build", build, "--output", work / "ctest-evidence",
-                "--config", "RelWithDebInfo", "--minimum-tests", minimum, env=env)
+                "--config", "RelWithDebInfo", "--minimum-tests", minimum, "--test-timeout", str(timeout), env=env)
 
     sdk.run("cmake", "--install", build, "--config", "RelWithDebInfo", "--prefix", installed)
     binary = hook.stage(root, installed, stage, target, version)
