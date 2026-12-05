@@ -135,3 +135,13 @@ including the real canvas graphics test; only the enlarged-font inspector
 layout remained red. The next standard Linux caller adapter preserves
 Unscene's flat legacy archive and source manifest contract; its new
 revision requires separate hosted qualification.
+
+### Consumer adoption evidence (December 4, 2026)
+
+- Starter [47472424690](https://github.com/myrqyry/obs-plugin/actions/runs/47472424690): all three OBS32 native legs passed at `b3f5169`.
+- Frame Rot [47472431488](https://github.com/myrqyry/framerot/actions/runs/47472431488): all eight matrix legs passed at `b3f5169`.
+- HyperShader [47473297228](https://github.com/myrqyry/hypershader/actions/runs/47473297228): all eight matrix legs passed at `d97fd3f`; local Linux OBS32 also rendered 51/51 effects.
+- Sight [47472427774](https://github.com/myrqyry/live-latent-lab.sight/actions/runs/47472427774): Linux legs passed; six native legs failed source compilation (MSVC GNU visibility attribute and macOS floating-point from_chars availability), not the shared test gate.
+- Timeline `a032bd7` and Aftermarket `25fb9b6` pin `47121f8`; local clean OBS32 qualification passed 141 Qt functions and 57 CTests respectively, archive and inspection included. Hosted runs [47474411845](https://github.com/myrqyry/timeline/actions/runs/47474411845) and [47474494196](https://github.com/myrqyry/aftermarket/actions/runs/47474494196) started. Aftermarket retains the cached SDK path and restart-helper byte/mode validation; local run used an explicit previously built SDK, not hosted cache evidence.
+
+These results are per-revision evidence, not certification of unrelated local feature branches, release assets, or production installations.
