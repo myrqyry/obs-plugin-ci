@@ -1108,6 +1108,18 @@ python3 scripts/install_package.py install --engine target/release/obs-ci \
 # append --apply --obs-stopped
 ```
 
+A flat module binary in the selected root is a conflict, not a managed
+installation. When the chosen OBS environment searches other existing
+directories, pass each one as a repeatable `--check-plugin-root PATH`
+argument (for example, an applicable system plugin directory or another
+user plugin layout). The installer checks flat, OBS 32 legacy and OBS 33
+modern binary paths and refuses conflicts with the exact path. Bundles
+check both the primary and shared module. No files in those roots are
+changed or removed. Aliases of the selected root are deduplicated; the
+selected managed tree still uses the normal ownership checks.
+Only explicitly supplied roots are checked, not every system or isolated
+OBS profile. This is not automatic runtime discovery or a launch lock.
+
 The first install records exact package-owned bytes in
 `.obs-ci-owned.json`. Upgrades reject untracked existing installations,
 modified/missing owned files, conflicting unowned paths, symlinks,

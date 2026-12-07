@@ -128,6 +128,17 @@ class InstallPackage(unittest.TestCase):
             self.assertEqual(plan["shared"]["decision"], "install")
             self.assertEqual(list(plugins.iterdir()), [])
             apply = ("--apply", "--obs-stopped")
+            external = root / "other-plugins"
+            external.mkdir()
+            duplicate = external / "synapse.so"
+            duplicate.write_bytes(b"unmanaged shared runtime")
+            refused = bundle("first-plugin", first, "--check-plugin-root", external,
+                             *apply, check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(str(duplicate), refused.stderr)
+            self.assertEqual(list(plugins.iterdir()), [])
+            self.assertEqual(duplicate.read_bytes(), b"unmanaged shared runtime")
+            duplicate.unlink()
             result = json.loads(bundle("first-plugin", first, *apply).stdout)
             self.assertTrue(result["plugin"]["applied"])
             self.assertEqual(result["shared"]["decision"], "install")
@@ -275,6 +286,45 @@ class InstallPackage(unittest.TestCase):
             self.assertNotEqual(rollback(plugins, backup, "32.2.0", "--apply", "--obs-stopped", check=False).returncode, 0)
             self.assertTrue((dest / "fixture-plugin.so").is_file())
             self.assertEqual((dest / "data/new.effect").read_bytes(), b"new")
+
+    def test_external_search_root_conflict_blocks_plan_and_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            other = root / "system-plugins"
+            other.mkdir()
+            archive = package(root, "new", "33.0.3", {})
+            for relative in ("fixture-plugin.so", "fixture-plugin/fixture-plugin.so",
+                             "fixture-plugin/bin/64bit/fixture-plugin.so"):
+                conflict = other / relative
+                conflict.parent.mkdir(parents=True, exist_ok=True)
+                conflict.write_bytes(b"existing unrelated copy")
+                for extra in ((), ("--apply", "--obs-stopped")):
+                    result = install(plugins, archive, "33.0.3", "--check-plugin-root",
+                                     other, *extra, check=False)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(str(conflict), result.stderr)
+                    self.assertFalse((plugins / "fixture-plugin").exists())
+                    self.assertEqual(conflict.read_bytes(), b"existing unrelated copy")
+                conflict.unlink()
+            install(plugins, archive, "33.0.3", "--check-plugin-root", other,
+                    "--check-plugin-root", plugins, "--apply", "--obs-stopped")
+            self.assertTrue((plugins / "fixture-plugin/fixture-plugin.so").is_file())
+
+    def test_flat_binary_in_destination_root_is_not_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            conflict = plugins / "fixture-plugin.so"
+            conflict.write_bytes(b"old flat binary")
+            archive = package(root, "new", "33.0.3", {})
+            result = install(plugins, archive, "33.0.3", "--apply", "--obs-stopped", check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(str(conflict), result.stderr)
+            self.assertFalse((plugins / "fixture-plugin").exists())
+            self.assertEqual(conflict.read_bytes(), b"old flat binary")
 
     def test_mapped_binary_is_detected(self):
         sys.path.insert(0, str(ROOT / "scripts"))

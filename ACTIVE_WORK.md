@@ -2410,3 +2410,18 @@ installation-upgrade verifier tests. Existing CI already runs both gates.
 Next: qualify real Synapse package, managed ownership/adoption of existing
 Renderloom identity, packaging wrappers, dependency ledger and native
 platform parity. No live installation, hosted pilot, push or caller change.
+
+## 2026-12-07 — OBS suite UX audit, duplicate search-root preflight
+
+FP-02 partial: existing managed installer now rejects flat same-module
+binaries in the selected root and checks repeatable explicit additional
+OBS plugin search roots for flat/legacy/modern conflicts, including both
+modules in a bundle. Reports exact path, preserves all conflicting files,
+deduplicates aliases of selected root, checks before applying. RED: existing
+installer accepted flat duplicate; cross-root option absent. GREEN:
+10/10 installer tests and 2/2 upgrade verifier tests, using real package
+engine and compiled ELF fixtures. No live profile mutation, caller
+migration, automatic root discovery, installed-version detection, hosted
+qualification or publication. Pluginarium has its own guarded lifecycle;
+do not duplicate it. Broader audit continuation: workspace
+.meristem/obs-suite-ux-audit-2026-12-07.md.

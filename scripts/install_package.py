@@ -30,6 +30,29 @@ def binary_paths(module):
     return {f"{module}.so", f"bin/64bit/{module}.so"}
 
 
+def reject_search_conflicts(root, modules, additional_roots):
+    """Check caller-supplied OBS search roots without adopting or deleting files."""
+    roots = {root}
+    for path in additional_roots:
+        resolved = path.resolve(strict=True)
+        if not resolved.is_dir():
+            raise ValueError(f"Plugin search root is not a directory: {path}")
+        roots.add(resolved)
+    for search_root in sorted(roots):
+        for module in modules:
+            candidates = [search_root / f"{module}.so"]
+            if search_root != root:
+                candidates.extend(search_root / module / name
+                                  for name in sorted(binary_paths(module)))
+            for candidate in candidates:
+                try:
+                    candidate.lstat()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                raise ValueError(f"Conflicting plugin binary: {candidate}; "
+                                 "reconcile the existing copy before installing")
+
+
 def expected_binary(module, version):
     return f"bin/64bit/{module}.so" if version == "32.2.0" else f"{module}.so"
 
@@ -282,6 +305,8 @@ def main():
         command = sub.add_parser(name)
         command.add_argument("--plugins-root", type=Path, required=True,
                              help="Existing explicit plugin directory; no default")
+        command.add_argument("--check-plugin-root", type=Path, action="append", default=[],
+                             help="Additional existing OBS search directory to check (repeatable)")
         command.add_argument("--module", required=True)
         command.add_argument("--obs-version", choices=VERSIONS, required=True)
         command.add_argument("--apply", action="store_true", help="Otherwise only plan")
@@ -309,6 +334,7 @@ def main():
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.shared_module)
                 or args.shared_module.casefold() == args.module.casefold()):
             raise ValueError("Invalid or duplicate shared module identifier")
+        reject_search_conflicts(root, (args.module, args.shared_module), args.check_plugin_root)
         with ExitStack() as stack:
             if args.apply:
                 for module in sorted((args.module, args.shared_module)):
@@ -326,6 +352,7 @@ def main():
             shared_result = ensure_shared(root, args.shared_module, shared, shared_state, False)
             primary_result = publish(root, args.module, primary, primary_state, False)
             if args.apply:
+                reject_search_conflicts(root, (args.module, args.shared_module), args.check_plugin_root)
                 # Check mapped primary before committing a shared upgrade.
                 primary_dest = root / args.module
                 if os.path.lexists(primary_dest):
@@ -344,11 +371,14 @@ def main():
         print(json.dumps(result, indent=2, sort_keys=True))
         return
     with install_lock(root, args.module) if args.apply else nullcontext():
+        reject_search_conflicts(root, (args.module,), args.check_plugin_root)
         if args.command in ("install", "ensure-shared"):
             with tempfile.TemporaryDirectory(prefix="obs-ci-package-") as temporary:
                 source, new = package_files(args.engine.resolve(strict=True), args.archive.absolute(),
                                             Path(temporary), args.module, args.obs_version)
                 operation = ensure_shared if args.command == "ensure-shared" else publish
+                if args.apply:
+                    reject_search_conflicts(root, (args.module,), args.check_plugin_root)
                 result = operation(root, args.module, source, new, args.apply)
         else:
             if args.backup.is_symlink():
