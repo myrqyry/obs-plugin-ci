@@ -2389,3 +2389,24 @@ several new checks queued/in progress. No merges performed. Other
 non-PR candidate qualification errors remain: Timeline OBS33 Qt menu
 timeout, HyperDSP engine artifact DNS failure retry; track their own
 branches and evidence rather than declare them resolved.
+
+## 2026-12-06 — Shared Synapse dependency installation pilot
+
+Owner wants every ecosystem plugin to bundle the common Synapse runtime
+offline and reuse one compatible installed module. Added managed Linux
+ensure-shared and install-bundle commands, reusing verified archive,
+payload ownership, install lock, atomic exchange and backup machinery.
+Owned descriptor declares numeric release and ABI generation; bundled
+release is minimum, matching newer versions reused, older compatible
+versions upgraded, same-release divergent payloads and ABI/layout/owned
+file conflicts rejected. Bundle audits/preflights both modules, locks
+both in order, publishes dependency first. Per-directory atomicity only;
+primary failure after shared step retains shared copy and reports receipt.
+No global discovery, dependency ledger, uninstall, production package,
+runtime ABI proof or cross-platform installer migration yet.
+RED both new command tests failed as absent; GREEN 8/8 actual package
+installer tests (compiled ELF modules and Rust pack/inspect), 2/2
+installation-upgrade verifier tests. Existing CI already runs both gates.
+Next: qualify real Synapse package, managed ownership/adoption of existing
+Renderloom identity, packaging wrappers, dependency ledger and native
+platform parity. No live installation, hosted pilot, push or caller change.

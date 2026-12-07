@@ -6,7 +6,7 @@ Linux x86_64, OBS 32.2.0/33.0.3; no privilege escalation, live install default,
 automatic rollback deletion or claim of ABI/runtime verification.
 """
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, ExitStack
 import ctypes
 import fcntl
 import json
@@ -216,10 +216,69 @@ def publish(root, module, source, new, apply, *, rollback=False):
             shutil.rmtree(work)
 
 
+SHARED_MANIFEST = "data/shared-runtime.json"
+
+
+def shared_identity(source, state):
+    # The descriptor is part of the verified, installer-owned payload, not
+    # a separately supplied version claim or a user-editable setting.
+    if SHARED_MANIFEST not in state["files"]:
+        raise ValueError("Shared runtime package lacks an owned descriptor")
+    path = source / SHARED_MANIFEST
+    if path.stat().st_size > 4096:
+        raise ValueError("Shared runtime descriptor is too large")
+    descriptor = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(descriptor, dict)
+            or set(descriptor) != {"schema", "module", "version", "abi"}
+            or type(descriptor["schema"]) is not int or descriptor["schema"] != 1
+            or descriptor["module"] != state["module"]
+            or type(descriptor["abi"]) is not int
+            or not 1 <= descriptor["abi"] <= 2147483647
+            or not isinstance(descriptor["version"], str)
+            or not re.fullmatch(r"(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}", descriptor["version"])):
+        raise ValueError("Invalid shared runtime descriptor")
+    return tuple(map(int, descriptor["version"].split("."))), descriptor
+
+
+def ensure_shared(root, module, source, new, apply):
+    """Ensure a single compatible managed runtime in this explicit root.
+
+    The bundled version is the caller's minimum; a stable ABI generation
+    promises backward compatibility across releases in that generation.
+    Call under the same per-module lock as ordinary managed installation.
+    """
+    minimum, requested = shared_identity(source, new)
+    destination = root / module
+    decision = "install"
+    previous = None
+    if os.path.lexists(destination):
+        _, old, _ = owned_tree(destination, module)
+        if old["obs_version"] != new["obs_version"]:
+            raise ValueError("Existing shared runtime uses a different OBS layout; explicit migration required")
+        installed, previous = shared_identity(destination, old)
+        if previous["abi"] != requested["abi"]:
+            raise ValueError("Shared runtime ABI conflict; explicit reconciliation required")
+        if installed == minimum and old["files"] != new["files"]:
+            raise ValueError("Conflicting shared runtime payload for the same release")
+        if installed >= minimum:
+            return {"schema": 1, "scope": "managed-linux-install-file-bytes",
+                    "module": module, "obs_version": old["obs_version"],
+                    "archive_sha256": old["archive_sha256"],
+                    "destination": str(destination), "decision": "reuse",
+                    "requested_version": requested["version"],
+                    "selected_version": previous["version"], "abi": previous["abi"],
+                    "applied": False, "backup": None, "runtime_verified": False}
+        decision = "upgrade"
+    receipt = publish(root, module, source, new, apply)
+    receipt.update(decision=decision, requested_version=requested["version"],
+                   selected_version=requested["version"], abi=requested["abi"])
+    return receipt
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("install", "rollback"):
+    for name in ("install", "ensure-shared", "install-bundle", "rollback"):
         command = sub.add_parser(name)
         command.add_argument("--plugins-root", type=Path, required=True,
                              help="Existing explicit plugin directory; no default")
@@ -228,9 +287,12 @@ def main():
         command.add_argument("--apply", action="store_true", help="Otherwise only plan")
         command.add_argument("--obs-stopped", action="store_true",
                              help="Confirm the destination profile and other writers are stopped")
-        if name == "install":
+        if name in ("install", "ensure-shared", "install-bundle"):
             command.add_argument("--engine", type=Path, required=True)
             command.add_argument("--archive", type=Path, required=True)
+            if name == "install-bundle":
+                command.add_argument("--shared-module", required=True)
+                command.add_argument("--shared-archive", type=Path, required=True)
         else:
             command.add_argument("--backup", type=Path, required=True)
     args = parser.parse_args()
@@ -243,12 +305,51 @@ def main():
     if args.plugins_root.is_symlink() or not args.plugins_root.is_dir():
         raise ValueError("Expected an existing real plugin directory")
     root = args.plugins_root.resolve(strict=True)
+    if args.command == "install-bundle":
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.shared_module)
+                or args.shared_module.casefold() == args.module.casefold()):
+            raise ValueError("Invalid or duplicate shared module identifier")
+        with ExitStack() as stack:
+            if args.apply:
+                for module in sorted((args.module, args.shared_module)):
+                    stack.enter_context(install_lock(root, module))
+            engine = args.engine.resolve(strict=True)
+            work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="obs-ci-bundle-")))
+            primary_work, shared_work = work / "primary", work / "shared"
+            primary_work.mkdir()
+            shared_work.mkdir()
+            primary, primary_state = package_files(engine, args.archive.absolute(),
+                                                    primary_work, args.module, args.obs_version)
+            shared, shared_state = package_files(engine, args.shared_archive.absolute(),
+                                                 shared_work, args.shared_module, args.obs_version)
+            # Preflight both payloads and ownership before any publication.
+            shared_result = ensure_shared(root, args.shared_module, shared, shared_state, False)
+            primary_result = publish(root, args.module, primary, primary_state, False)
+            if args.apply:
+                # Check mapped primary before committing a shared upgrade.
+                primary_dest = root / args.module
+                if os.path.lexists(primary_dest):
+                    _, old, _ = owned_tree(primary_dest, args.module)
+                    reject_mapped([primary_dest / name for name in binary_paths(args.module)
+                                   if name in old["files"]])
+                shared_result = ensure_shared(root, args.shared_module, shared, shared_state, True)
+                try:
+                    primary_result = publish(root, args.module, primary, primary_state, True)
+                except (OSError, ValueError) as exc:
+                    # Per-directory publication is atomic, not a two-module
+                    # transaction. Retain the compatible dependency/backup.
+                    raise ValueError(f"Primary install failed after shared step; "
+                                     f"shared receipt: {json.dumps(shared_result)}; {exc}") from exc
+            result = {"schema": 1, "shared": shared_result, "plugin": primary_result}
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return
     with install_lock(root, args.module) if args.apply else nullcontext():
-        if args.command == "install":
+        if args.command in ("install", "ensure-shared"):
             with tempfile.TemporaryDirectory(prefix="obs-ci-package-") as temporary:
                 source, new = package_files(args.engine.resolve(strict=True), args.archive.absolute(),
                                             Path(temporary), args.module, args.obs_version)
-                result = publish(root, args.module, source, new, args.apply)
+                operation = ensure_shared if args.command == "ensure-shared" else publish
+                result = operation(root, args.module, source, new, args.apply)
         else:
             if args.backup.is_symlink():
                 raise ValueError("Backup must be a real directory")

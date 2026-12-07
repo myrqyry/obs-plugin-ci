@@ -21,11 +21,11 @@ def run(*args, check=True):
     return result
 
 
-def package(root, tag, version, files):
+def package(root, tag, version, files, module_name="fixture-plugin"):
     stage = root / (tag + "-stage")
-    module = stage / "fixture-plugin"
+    module = stage / module_name
     module.mkdir(parents=True)
-    binary = module / ("bin/64bit/fixture-plugin.so" if version == "32.2.0" else "fixture-plugin.so")
+    binary = module / (f"bin/64bit/{module_name}.so" if version == "32.2.0" else f"{module_name}.so")
     binary.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-o", str(binary), "-"],
                             input="int obs_module_load(void){return 1;}\n"
@@ -43,7 +43,7 @@ def package(root, tag, version, files):
     helper.write_bytes(b"fixture helper")
     helper.chmod(0o755)
     output = root / tag
-    archive = output / f"fixture-plugin-linux-x86_64-obs{version}-test.tar.gz"
+    archive = output / f"{module_name}-linux-x86_64-obs{version}-test.tar.gz"
     run(ENGINE, "pack", "--stage", stage, "--output", output, "--archive-name", archive.name)
     return archive
 
@@ -59,6 +59,92 @@ def rollback(root, backup, version, *extra, check=True):
 
 
 class InstallPackage(unittest.TestCase):
+    def test_shared_runtime_install_reuse_upgrade_and_refuse_incompatible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            def bundle(tag, release, abi=1):
+                return package(root, tag, "32.2.0", {
+                    "data/shared-runtime.json": json.dumps({
+                        "schema": 1, "module": "synapse",
+                        "version": release, "abi": abi}).encode(),
+                    "data/payload": tag.encode()
+                }, "synapse")
+            def ensure(archive, *extra, check=True):
+                return run(sys.executable, SCRIPT, "ensure-shared", "--engine", ENGINE,
+                           "--archive", archive, "--plugins-root", plugins,
+                           "--module", "synapse", "--obs-version", "32.2.0",
+                           *extra, check=check)
+            old = bundle("old", "1.0.0")
+            new = bundle("new", "1.1.0")
+            incompatible = bundle("other-abi", "2.0.0", 2)
+            conflict = bundle("conflict", "1.1.0")
+            apply = ("--apply", "--obs-stopped")
+            dest = plugins / "synapse"
+            self.assertEqual(json.loads(ensure(old).stdout)["decision"], "install")
+            self.assertFalse(dest.exists())
+            self.assertEqual(json.loads(ensure(old, *apply).stdout)["decision"], "install")
+            binary = dest / "bin/64bit/synapse.so"
+            inode = binary.stat().st_ino
+            result = json.loads(ensure(old, *apply).stdout)
+            self.assertEqual(result["decision"], "reuse")
+            self.assertFalse(result["applied"])
+            self.assertEqual(binary.stat().st_ino, inode)
+            (dest / "data/settings.json").write_text("keep")
+            result = json.loads(ensure(new, *apply).stdout)
+            self.assertEqual(result["decision"], "upgrade")
+            self.assertTrue(Path(result["backup"]).is_dir())
+            inode = binary.stat().st_ino
+            self.assertEqual(json.loads(ensure(old, *apply).stdout)["decision"], "reuse")
+            self.assertEqual(binary.stat().st_ino, inode)
+            self.assertEqual((dest / "data/payload").read_bytes(), b"new")
+            self.assertEqual((dest / "data/settings.json").read_text(), "keep")
+            for rejected in (incompatible, conflict):
+                self.assertNotEqual(ensure(rejected, *apply, check=False).returncode, 0)
+                self.assertEqual(binary.stat().st_ino, inode)
+            self.assertEqual([p.name for p in plugins.iterdir()], ["synapse"])
+            (dest / "data/payload").write_bytes(b"modified")
+            self.assertNotEqual(ensure(old, *apply, check=False).returncode, 0)
+            self.assertEqual((dest / "data/payload").read_bytes(), b"modified")
+
+    def test_bundle_install_automatically_reuses_one_shared_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            version = "32.2.0"
+            shared = package(root, "shared", version, {
+                "data/shared-runtime.json": b'{"schema":1,"module":"synapse","version":"1.0.0","abi":1}'
+            }, "synapse")
+            first = package(root, "first", version, {}, "first-plugin")
+            second = package(root, "second", version, {}, "second-plugin")
+            def bundle(module, archive, *extra, check=True):
+                return run(sys.executable, SCRIPT, "install-bundle", "--engine", ENGINE,
+                           "--archive", archive, "--plugins-root", plugins, "--module", module,
+                           "--obs-version", version, "--shared-module", "synapse",
+                           "--shared-archive", shared, *extra, check=check)
+            plan = json.loads(bundle("first-plugin", first).stdout)
+            self.assertEqual(plan["shared"]["decision"], "install")
+            self.assertEqual(list(plugins.iterdir()), [])
+            apply = ("--apply", "--obs-stopped")
+            result = json.loads(bundle("first-plugin", first, *apply).stdout)
+            self.assertTrue(result["plugin"]["applied"])
+            self.assertEqual(result["shared"]["decision"], "install")
+            binary = plugins / "synapse/bin/64bit/synapse.so"
+            inode = binary.stat().st_ino
+            result = json.loads(bundle("second-plugin", second, *apply).stdout)
+            self.assertTrue(result["plugin"]["applied"])
+            self.assertEqual(result["shared"]["decision"], "reuse")
+            self.assertEqual(binary.stat().st_ino, inode)
+            self.assertEqual(sorted(p.name for p in plugins.iterdir()),
+                             ["first-plugin", "second-plugin", "synapse"])
+            # A bad primary package must not modify the shared runtime.
+            with second.open("ab") as f:
+                f.write(b"tampered")
+            self.assertNotEqual(bundle("second-plugin", second, *apply, check=False).returncode, 0)
+            self.assertEqual(binary.stat().st_ino, inode)
+
     def test_upgrade_and_rollback_preserve_user_assets_and_remove_only_owned_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

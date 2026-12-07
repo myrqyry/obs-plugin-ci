@@ -1142,6 +1142,53 @@ profile unless the destination is deliberately selected and quiescent.
 Run `python3 tests/test_install_package.py` after building the Rust CLI
 (Linux only). The separate runtime verification is still required.
 
+### Shared runtime bundles (local Linux pilot)
+
+For an offline distribution containing a plugin package and a shared
+runtime package, use the same managed installer for both:
+
+```sh
+python3 scripts/install_package.py install-bundle --engine target/release/obs-ci \
+  --archive /path/to/plugin/package.tar.gz --module example \
+  --shared-archive /path/to/runtime/package.tar.gz --shared-module synapse \
+  --plugins-root /path/to/isolated/plugins --obs-version 32.2.0
+# Append --apply --obs-stopped to apply to a deliberately stopped profile.
+```
+
+Both archives need their own adjacent SHA256SUMS (or one manifest covering
+both). The shared archive owns a descriptor at
+`data/shared-runtime.json`, for example
+`{"schema":1,"module":"synapse","version":"1.0.0","abi":1}`.
+The version is a numeric three-part release; the positive integer ABI
+generation promises backwards compatibility across its releases. These
+are trusted publisher declarations, not a substitute for ABI tests.
+
+The bundled release is the minimum version required by the caller.
+A verified managed copy of the same or newer release with matching ABI and
+OBS layout is reused without rewriting files or making a backup. Older
+compatible copies are upgraded using the existing byte-verified atomic
+directory swap; user files and previous tree are retained. Equal release
+with differing owned payloads, incompatible ABI/layout, unmanaged installs
+and modified owned bytes fail closed. `ensure-shared` performs the same
+decision for a runtime alone, using the ordinary install arguments.
+
+The bundle command audits both packages and preflights both destinations
+before publication. Both module locks are held in consistent order for
+apply. The shared module is installed first; publication is atomic per
+directory, not across both modules. If the primary fails after that step,
+the compatible shared copy and any backup remain, and the error includes
+the shared receipt. No automatic removal, downgrade or dependency ledger.
+Explicit ordinary install/rollback remain operator tools; they do not
+enforce shared-version policy. Only the selected plugin root is covered:
+system/user duplicates, existing unmanaged Renderloom migration, native
+installer wrappers and Windows/macOS still require separate qualification.
+
+The Linux regression compiles native ELF fixture modules, packages them
+with obs-ci, and exercises two separate plugin installs, inode-preserving
+shared reuse, compatible upgrade, old-bundle reuse, ABI/release conflicts
+and bad-package rejection. It does not load Synapse or establish actual
+production ABI compatibility. No production caller is migrated yet.
+
 ### Synthetic qualification workflow
 
 The manually dispatched **Qualify Rust CI fixture** workflow
