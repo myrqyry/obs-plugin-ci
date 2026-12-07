@@ -2425,3 +2425,37 @@ migration, automatic root discovery, installed-version detection, hosted
 qualification or publication. Pluginarium has its own guarded lifecycle;
 do not duplicate it. Broader audit continuation: workspace
 .meristem/obs-suite-ux-audit-2026-12-07.md.
+
+## 2026-12-07 — Baseline/candidate registry canary
+
+Added read-only runtime_canary.py on the existing runtime_smoke and
+runtime_collect receipts, not another loader. The paired manifest binds
+distinct package hashes and matching host/runtime/engine identities,
+registry-only mode and explicit expectations. Require complete internally
+consistent registry snapshots and output flags. Missing registrations
+or changed flags reject, additions are reported and permitted. No
+automatic application or baseline promotion. CLI and ordinary CI test.
+
+RED missing comparator; GREEN synthetic boundary cases including added
+IDs, removal, changed flags, changed log, host identity mismatch.
+Actual compiled negative-control packages both initialize and shut down
+against OBS 32.2.0 while candidate omits registry_output; gate correctly
+rejects the lost output despite both runtime receipts passing.
+Optional real comparator suite 2/2, collector 1/1, diagnostics 2/2;
+ordinary runtime-smoke 7 passed/3 explicit-SDK skips, runtime-resources
+2 passed/1 explicit-SDK skip. No claim of full repo regression.
+
+Actual trusted Framerot comparison: archived hosted test package from
+run 46441299600 (archive 834376f24b5a4b291a32f1a8a2b5cb64b1f431481eba08a2ddb39764dfb0b263)
+versus rebuilt checkout 906ffac58d70196f4a42f40b72a7ddf21fd2632f, local
+test archive b9fd3173ff6c96f48ae9e614d2fdfe22080ea070c61094b7f7c4f4152e97343b.
+Both independently inspected and actually initialized with native
+/usr/lib/x86_64-linux-gnu/libobs.so.30, exact OBS 32.2.0.
+Both register source/filter framerot_filter, flags 32769; gate passed
+with no removed/added IDs or changed flags. This qualification manifest
+was constructed from the explicit local run identities; production
+policy should supply independently reviewed expected identities.
+Evidence retained /tmp/obs-ci-framerot-canary.aqJWqQ (receipts, logs,
+manifest, canary.json); disposable staged candidate/archive removed.
+No actual frontend, shader/audio behavior, Pluginarium integration,
+hosted CI qualification, installation or push.

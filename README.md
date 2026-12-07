@@ -1683,3 +1683,38 @@ original pattern for all 240 frames; the seek assertion must fail
 even if the reported clock advances. These are bounded observations
 of one synthetic media item, not exhaustive timing, waveform or
 network recovery qualification.
+
+### Baseline-to-candidate registry regression gate
+
+For explicitly trusted packages, run the existing isolated runtime smoke
+tool separately on a known-good baseline and candidate. Use registry-only
+probes with identical required typed IDs, OBS version, libobs digest,
+audit engine digest and dependency directories. Record each expected
+identity (the same case fields as runtime_collect's manifest) independently
+of the evidence being checked. The canary manifest has schema 1 and two
+named case objects, baseline and candidate, rather than a cases array.
+Place both evidence directories under the same evidence root.
+
+    python3 scripts/runtime_canary.py --manifest canary-manifest.json --evidence EVIDENCE_ROOT --output NEW_CANARY_REPORT.json
+
+The read-only gate reuses runtime_collect validation of diagnostic, log
+and runtime receipt identities. It also requires internally consistent
+complete registry snapshots and source capability metadata, and matching
+pre-module registry snapshots. A candidate may add registrations but
+must preserve every baseline registration across all seven categories
+and each retained source's numeric output flags exactly. Missing, failed,
+or invalid evidence cannot pass. An intentional API or capability change
+requires separately reviewing a new baseline; no bypass or automatic
+baseline promotion. Exit 0 means this narrow comparison passed; exit 2
+means failed comparison; exit 1 means invalid invocation/manifest or
+I/O failure. Reports never mark runtime_qualified true.
+
+This does not run either package itself, authenticate evidence producers,
+compare dependency file contents, test actual rendering/audio, validate
+frontend state, automatically apply updates or perform rollback. It is
+a gate for explicitly selected trusted evidence, not a security sandbox.
+The ordinary CI suite runs the comparator's boundary regression;
+the optional real registration-loss test uses OBS_CI_REGISTRY_SDK and
+the built debug engine:
+
+    OBS_CI_REGISTRY_SDK=/path/to/sdk python3 tests/test_runtime_canary.py
