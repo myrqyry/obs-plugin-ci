@@ -2459,3 +2459,62 @@ Evidence retained /tmp/obs-ci-framerot-canary.aqJWqQ (receipts, logs,
 manifest, canary.json); disposable staged candidate/archive removed.
 No actual frontend, shader/audio behavior, Pluginarium integration,
 hosted CI qualification, installation or push.
+
+## 2026-12-08 — Renderloom-derived shared qualification helpers
+
+Added opt-in standard_linux.extract_archive_for_runtime, composing
+existing Rust inspect-module, runtime_smoke.extract_verified and
+verify_install_upgrade snapshot/require_exact rather than a second
+archive implementation. Exact staged-file bytes, fresh destination,
+cleanup on failure; returns binary/data, caller owns runtime assertions.
+Enclosed Linux layouts only, no change to existing hooks/default gates.
+RED missing helper; GREEN native caller suite 20/20, real ELF archive
+checks for changed module/license/asset, missing/extra file and repeated
+destination. Installer 10/10, upgrade verifier 2/2, runtime-smoke
+7 passed/3 explicit-SDK skips. Real Renderloom package built against
+the separate OBS 32.2.0 SDK, extracted by shared helper, all four
+cadence/exact-chain/alpha/HDR runtime cases passed.
+Promoted three OBS-only controls to fixtures/obs-sanitizer-probe with
+standalone CMake/CTest runner: ASan/UBSan/LSan strict 0/3, leaks
+3312 startup and 3424 draw/video; TSan 2/3, video Gallium mutex race.
+This is independent dependency evidence, not sanitizer clearance.
+No suppressions or automatic CI activation. Reused existing local CLI
+binaries, scratch cleaned. No full engine suite, hosted CI, publication,
+or Renderloom pin migration yet; publish shared engine before updating
+caller pin. Existing caller continues using its known-working hook.
+
+## 2026-12-08 — Shared engine regression qualification
+
+Qualified fa28104 on Linux: pinned Rust 1.93.1 fmt/test/clippy/build
+passed offline, workflow audit passed, all 21 Python test modules
+passed across the main and corrected runs. Initial invocation omitted
+RUSTUP_TOOLCHAIN for Python subprocesses and pinned formatter PATH;
+engine-bundle/qualification/format tests passed with those restored.
+SDK dependency observation intentionally excludes /dev/shm, so its
+fixture tests failed with a RAM-backed TMPDIR and passed 7/7 using
+default /tmp. No code changes or weakened assertions to resolve
+environment setup. Explicit OBS_CI_REGISTRY_SDK against existing
+32.2.0 SDK enabled native smoke 10/10, resources 3/3 and canary 2/2;
+explicit OBS_CI_TEST_TSAN=1 enabled sanitizer runner 7/7, including
+real race negative control. These are harness qualification, not
+clearance of OBS dependency reports. Disposable scratch removed.
+Remote main and shared-native-test-environment still at 7129887;
+local branch clean before this note. Public repo, no publication or
+cross-platform hosted run in this pass. Renderloom retains working
+remote pin until the new shared commit is published.
+
+## 2026-12-09 — PR #5 review follow-up
+
+Original hosted Linux, Windows and both macOS contract jobs passed.
+Addressed four inline findings: preserve archived regular-file modes
+(executable helper regression failed before fix and ran after fix);
+narrow extraction cleanup to Exception (interrupts propagate without
+forced cleanup); share guarded solid-effect rendering between OBS
+draw and video diagnostics, with explicit failure rather than silent
+no-op. Video fixture also requires observed successful rendering.
+Three ordinary OBS controls passed; four injected missing-effect or
+missing-parameter cases exited 6 with the expected diagnostics.
+All 21 Python suites passed again with optional real SDK and TSan
+checks enabled. Strict dependency controls still report 3312/3424
+byte leaks and the video pthread_mutex_destroy race; no suppressions.
+No changes to Renderloom pin or production installation.

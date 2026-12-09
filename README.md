@@ -537,6 +537,22 @@ This does not establish that either report is benign on every version.
 The probe is manual; do not use a suppression or skip to certify the
 original full suite. Record exact versions and preserve failing receipts.
 
+For an OBS/OpenGL dependency control that never loads a plugin, use the
+shared standalone startup, draw/readback and video-output fixture:
+
+    python3 scripts/sanitized_ctest.py fixtures/obs-sanitizer-probe /tmp/obs-dependency-asan \
+      --sanitizer address --minimum-tests 3 --cmake-arg=-Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs
+
+Repeat with a fresh directory and thread mode. Against the local OBS
+32.2.0 SDK, Clang 18.1.3 and Mesa llvmpipe 25.2.8, strict leak detection
+reported 3312 bytes at startup and 3424 bytes after draw or video output.
+TSan passed startup and draw but reported a Gallium mutex race during
+video output. These controls reproduce the corresponding Renderloom
+dependency reports without loading its binary. They are diagnostic,
+not expected-green gates or a justification to suppress findings;
+matching reports do not exclude plugin-specific defects.
+
+
 ### Verified handoff and native inspection
 
     ./target/release/obs-ci handoff /path/to/module-test.zip --public-name public-test.zip
@@ -1479,7 +1495,17 @@ floors and evidence; it runs with the pinned SDK and isolated profile.
 Without a specialized test gate the unchanged pre-stage CTest path is used.
 Do not replace a specialized test with a generic count-only assertion. For callers with installed-package
 functional probes, `verify_archive(root, work, build, archive, version, env)`
-runs after archive readback/inspection and before source export. The shared
+runs after archive readback/inspection and before source export.
+For enclosed Linux packages, that hook can call the shared
+`standard_linux.extract_archive_for_runtime(work, archive, MODULE, version)`
+to obtain the actual extracted module and data paths. It reuses the Rust
+archive inspector, runtime extractor and exact staged-file digest checker;
+missing, extra or changed files reject and a failed extraction is removed.
+The destination must be fresh. It does not support the legacy flat OBS32
+layout, run a plugin or certify graphics behavior. The hook still owns
+its functional probes, environment, timeouts and assertions; use the
+returned paths rather than the build-tree module.
+ The shared
 CTest runner supports an explicit per-case timeout; `qt_report.py` checks
 actual named Qt Test functions when a single CTest hides a larger Qt suite.
 Both gates fail on missing, duplicate, failed or skipped required cases.

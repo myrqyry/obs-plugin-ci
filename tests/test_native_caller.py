@@ -461,6 +461,58 @@ fi
         with self.assertRaisesRegex(ValueError, "package runtime failed"):
             linux.verify_project_archive(SimpleNamespace(verify_archive=reject), *args)
 
+    @unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64", "Linux package runtime staging")
+    def test_extract_archive_for_runtime_checks_staged_payload(self):
+        import standard_linux as linux
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            stage = work / "stage"
+            binary = stage / "example/bin/64bit/example.so"
+            binary.parent.mkdir(parents=True)
+            source = work / "fixture.c"
+            source.write_text("int obs_module_load(void){return 1;} unsigned obs_module_ver(void){return 0;} void obs_module_set_pointer(void *p){}")
+            subprocess.run(["cc", "-shared", "-fPIC", str(source), "-o", str(binary)], check=True)
+            license = stage / "example/LICENSE"
+            license.write_bytes(b"license")
+            asset = stage / "example/data/test.txt"
+            asset.parent.mkdir()
+            asset.write_bytes(b"asset")
+            helper = stage / "example/data/helper"
+            helper.write_text("#!/bin/sh\nprintf 'packaged helper ran'\n")
+            helper.chmod(0o755)
+            cli = ROOT / "target/debug/obs-ci"
+            output = work / "out"
+            archive = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
+            subprocess.run([str(cli), "pack", "--stage", str(stage), "--output", str(output),
+                            "--archive-name", archive.name], check=True, capture_output=True)
+            extracted, data = linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
+            self.assertEqual(extracted.read_bytes(), binary.read_bytes())
+            self.assertNotEqual(extracted, binary)
+            self.assertEqual((data / "test.txt").read_bytes(), b"asset")
+            self.assertEqual((data / "helper").stat().st_mode & 0o777, 0o755)
+            self.assertEqual(subprocess.check_output([str(data / "helper")]), b"packaged helper ran")
+            with self.assertRaises(FileExistsError):
+                linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
+            shutil.rmtree(work / "archive-runtime")
+            for path, changed in ((license, b"changed license"), (asset, b"changed asset"),
+                                  (binary, b"changed module")):
+                original = path.read_bytes()
+                path.write_bytes(changed)
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
+                self.assertFalse((work / "archive-runtime").exists())
+                path.write_bytes(original)
+            extra = stage / "example/unexpected"
+            extra.touch()
+            with self.assertRaisesRegex(ValueError, "missing"):
+                linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
+            self.assertFalse((work / "archive-runtime").exists())
+            extra.unlink()
+            asset.unlink()
+            with self.assertRaisesRegex(ValueError, "extra"):
+                linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
+            self.assertFalse((work / "archive-runtime").exists())
+
     def test_standard_linux_optional_unload_and_pkg_config_path(self):
         import standard_linux as linux
         symbols = "0001 T obs_module_load\n0002 T obs_module_set_pointer\n0003 T obs_module_ver\n"
