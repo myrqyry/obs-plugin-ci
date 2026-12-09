@@ -73,9 +73,9 @@ def extract_archive_for_runtime(work, archive, module, version, *, cli=None):
     destination = work / "archive-runtime"
     destination.mkdir()
     try:
-        binary, data = extract_verified(archive, receipt, destination, module, version)
+        binary, data = extract_verified(archive, receipt, destination, module, version, preserve_file_modes=True)
         require_exact(expected, snapshot(destination)["files"])
-    except BaseException:
+    except Exception:
         shutil.rmtree(destination)
         raise
     return binary, data

@@ -1,9 +1,13 @@
 #include <obs.h>
 #include <cstdio>
-#include <graphics/vec4.h>
+#include "solid-draw.hpp"
+#include <atomic>
 #include <thread>
 #include <chrono>
-int main() {
+static SolidFault fault=SolidFault::None;
+static std::atomic<bool> rendered{false}, render_failed{false};
+int main(int argc,char **argv) {
+    if(!parse_solid_fault(argc,argv,fault)) return 1;
     if(!obs_startup("en-US",nullptr,nullptr)) return 2;
     obs_video_info v{};
     v.graphics_module="libobs-opengl"; v.fps_num=30; v.fps_den=1;
@@ -19,10 +23,9 @@ int main() {
     i.destroy=+[](void*){};
     i.get_width=i.get_height=+[](void*)->uint32_t{return 64;};
     i.video_render=+[](void*,gs_effect_t*) {
-        auto *effect=obs_get_base_effect(OBS_EFFECT_SOLID);
-        vec4 color; vec4_set(&color,0.25f,0.5f,0.75f,1.f);
-        gs_effect_set_vec4(gs_effect_get_param_by_name(effect,"color"),&color);
-        while(gs_effect_loop(effect,"Solid")) gs_draw_sprite(nullptr,0,64,64);
+        if(render_failed.load(std::memory_order_relaxed)) return;
+        if(draw_solid(fault)) rendered.store(true,std::memory_order_relaxed);
+        else render_failed.store(true,std::memory_order_relaxed);
     };
     obs_register_source(&i);
     auto *source=obs_source_create(i.id,"Diagnostic",nullptr,nullptr);
@@ -35,5 +38,5 @@ int main() {
     obs_set_output_source(0,nullptr);
     obs_source_release(source); obs_wait_for_destroy_queue();
     obs_shutdown();
-    return 0;
+    return rendered.load() && !render_failed.load() ? 0 : 6;
 }

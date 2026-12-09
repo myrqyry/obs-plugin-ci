@@ -2502,3 +2502,19 @@ Remote main and shared-native-test-environment still at 7129887;
 local branch clean before this note. Public repo, no publication or
 cross-platform hosted run in this pass. Renderloom retains working
 remote pin until the new shared commit is published.
+
+## 2026-12-09 — PR #5 review follow-up
+
+Original hosted Linux, Windows and both macOS contract jobs passed.
+Addressed four inline findings: preserve archived regular-file modes
+(executable helper regression failed before fix and ran after fix);
+narrow extraction cleanup to Exception (interrupts propagate without
+forced cleanup); share guarded solid-effect rendering between OBS
+draw and video diagnostics, with explicit failure rather than silent
+no-op. Video fixture also requires observed successful rendering.
+Three ordinary OBS controls passed; four injected missing-effect or
+missing-parameter cases exited 6 with the expected diagnostics.
+All 21 Python suites passed again with optional real SDK and TSan
+checks enabled. Strict dependency controls still report 3312/3424
+byte leaks and the video pthread_mutex_destroy race; no suppressions.
+No changes to Renderloom pin or production installation.

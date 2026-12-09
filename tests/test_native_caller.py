@@ -477,6 +477,9 @@ fi
             asset = stage / "example/data/test.txt"
             asset.parent.mkdir()
             asset.write_bytes(b"asset")
+            helper = stage / "example/data/helper"
+            helper.write_text("#!/bin/sh\nprintf 'packaged helper ran'\n")
+            helper.chmod(0o755)
             cli = ROOT / "target/debug/obs-ci"
             output = work / "out"
             archive = output / "example-linux-x86_64-obs32.2.0-test.tar.gz"
@@ -486,6 +489,8 @@ fi
             self.assertEqual(extracted.read_bytes(), binary.read_bytes())
             self.assertNotEqual(extracted, binary)
             self.assertEqual((data / "test.txt").read_bytes(), b"asset")
+            self.assertEqual((data / "helper").stat().st_mode & 0o777, 0o755)
+            self.assertEqual(subprocess.check_output([str(data / "helper")]), b"packaged helper ran")
             with self.assertRaises(FileExistsError):
                 linux.extract_archive_for_runtime(work, archive, "example", "32.2.0", cli=cli)
             shutil.rmtree(work / "archive-runtime")
