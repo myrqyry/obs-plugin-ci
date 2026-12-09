@@ -2482,3 +2482,23 @@ No suppressions or automatic CI activation. Reused existing local CLI
 binaries, scratch cleaned. No full engine suite, hosted CI, publication,
 or Renderloom pin migration yet; publish shared engine before updating
 caller pin. Existing caller continues using its known-working hook.
+
+## 2026-12-08 — Shared engine regression qualification
+
+Qualified fa28104 on Linux: pinned Rust 1.93.1 fmt/test/clippy/build
+passed offline, workflow audit passed, all 21 Python test modules
+passed across the main and corrected runs. Initial invocation omitted
+RUSTUP_TOOLCHAIN for Python subprocesses and pinned formatter PATH;
+engine-bundle/qualification/format tests passed with those restored.
+SDK dependency observation intentionally excludes /dev/shm, so its
+fixture tests failed with a RAM-backed TMPDIR and passed 7/7 using
+default /tmp. No code changes or weakened assertions to resolve
+environment setup. Explicit OBS_CI_REGISTRY_SDK against existing
+32.2.0 SDK enabled native smoke 10/10, resources 3/3 and canary 2/2;
+explicit OBS_CI_TEST_TSAN=1 enabled sanitizer runner 7/7, including
+real race negative control. These are harness qualification, not
+clearance of OBS dependency reports. Disposable scratch removed.
+Remote main and shared-native-test-environment still at 7129887;
+local branch clean before this note. Public repo, no publication or
+cross-platform hosted run in this pass. Renderloom retains working
+remote pin until the new shared commit is published.
