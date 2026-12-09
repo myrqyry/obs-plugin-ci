@@ -2459,3 +2459,26 @@ Evidence retained /tmp/obs-ci-framerot-canary.aqJWqQ (receipts, logs,
 manifest, canary.json); disposable staged candidate/archive removed.
 No actual frontend, shader/audio behavior, Pluginarium integration,
 hosted CI qualification, installation or push.
+
+## 2026-12-08 — Renderloom-derived shared qualification helpers
+
+Added opt-in standard_linux.extract_archive_for_runtime, composing
+existing Rust inspect-module, runtime_smoke.extract_verified and
+verify_install_upgrade snapshot/require_exact rather than a second
+archive implementation. Exact staged-file bytes, fresh destination,
+cleanup on failure; returns binary/data, caller owns runtime assertions.
+Enclosed Linux layouts only, no change to existing hooks/default gates.
+RED missing helper; GREEN native caller suite 20/20, real ELF archive
+checks for changed module/license/asset, missing/extra file and repeated
+destination. Installer 10/10, upgrade verifier 2/2, runtime-smoke
+7 passed/3 explicit-SDK skips. Real Renderloom package built against
+the separate OBS 32.2.0 SDK, extracted by shared helper, all four
+cadence/exact-chain/alpha/HDR runtime cases passed.
+Promoted three OBS-only controls to fixtures/obs-sanitizer-probe with
+standalone CMake/CTest runner: ASan/UBSan/LSan strict 0/3, leaks
+3312 startup and 3424 draw/video; TSan 2/3, video Gallium mutex race.
+This is independent dependency evidence, not sanitizer clearance.
+No suppressions or automatic CI activation. Reused existing local CLI
+binaries, scratch cleaned. No full engine suite, hosted CI, publication,
+or Renderloom pin migration yet; publish shared engine before updating
+caller pin. Existing caller continues using its known-working hook.

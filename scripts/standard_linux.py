@@ -1,5 +1,6 @@
 """Shared standard Linux CMake caller; project declares options and payload."""
 import gzip
+import json
 import os
 from pathlib import Path
 import platform
@@ -50,6 +51,34 @@ def run_project_tests(hook, root, work, build, binary, prefix, env, minimum, con
         sdk.run(sys.executable, Path(__file__).with_name("native_ctest.py"), "run", "--build", build,
                 "--output", work / "ctest-evidence", "--config", config,
                 "--minimum-tests", minimum, env=env)
+
+
+def extract_archive_for_runtime(work, archive, module, version, *, cli=None):
+    """Return verified module and data paths from a fresh, enclosed Linux package.
+
+    Use the existing Rust inspector, safe runtime extractor and file-byte
+    manifest checker. Caller owns functional test commands and assertions.
+    Flat legacy archives are intentionally not supported by this helper.
+    """
+    from runtime_smoke import extract_verified
+    from verify_install_upgrade import require_exact, snapshot
+
+    if cli is None:
+        cli = Path(__file__).resolve().parents[1] / "target/release/obs-ci"
+    expected = snapshot(work / "stage")["files"]
+    receipt = json.loads(subprocess.check_output(
+        [str(cli), "inspect-module", str(archive), "--module", module,
+         "--target", "linux-x86_64", "--obs-version", version],
+        text=True, timeout=120))
+    destination = work / "archive-runtime"
+    destination.mkdir()
+    try:
+        binary, data = extract_verified(archive, receipt, destination, module, version)
+        require_exact(expected, snapshot(destination)["files"])
+    except BaseException:
+        shutil.rmtree(destination)
+        raise
+    return binary, data
 
 
 def verify_project_archive(hook, root, work, build, archive, version, env):
