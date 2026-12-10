@@ -24,7 +24,7 @@ def source_package(root, output, public_name, binary, cli, *, exporter=None):
         exporter(root, archive, public_name)
     else:
         with tempfile.TemporaryFile() as raw:
-            subprocess.run(["git", "-C", str(root), "archive", "--format=tar", "--prefix=" + public_name + "/", "HEAD"], stdout=raw, check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar", "--prefix=" + public_name + "/", "HEAD"], stdout=raw, check=True)
             raw.seek(0)
             with archive.open("xb") as dst, gzip.GzipFile(filename="", fileobj=dst, mode="wb", mtime=0) as gz:
                 shutil.copyfileobj(raw, gz)
