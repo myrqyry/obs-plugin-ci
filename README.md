@@ -1744,3 +1744,34 @@ the optional real registration-loss test uses OBS_CI_REGISTRY_SDK and
 the built debug engine:
 
     OBS_CI_REGISTRY_SDK=/path/to/sdk python3 tests/test_runtime_canary.py
+
+## Draft release promotion (source-backed native caller packages)
+
+Use the opt-in `release-draft.yml` reusable workflow from a manually dispatched
+caller workflow on main, or `scripts/release_draft.py` locally with an authenticated
+GitHub CLI and trusted locally compiled audit engine. Pin the reusable release
+workflow and its release-engine-revision to the same immutable shared CI commit.
+The initial contract supports literal three-part CMake project versions, the
+full eight-leg native caller matrix, retry-safe artifacts, and verified
+corresponding source payloads. Partial matrices, failed runs, PR runs, changed
+versions and existing tags/releases are rejected. It is not a universal
+installer publisher or a substitute for per-project redistribution review.
+
+Inputs identify the exact successful main-push run ID, latest attempt, caller
+revision, original build pin, module and version. The original caller workflow
+and literal flat Linux legacy layout declaration are inspected at that SHA;
+caller scripts and downloaded binaries are never executed. The promotion
+rechecks the eight package-producing jobs, retrieves exact artifact IDs, verifies
+GitHub wrapper SHA256 and inner archive manifests, independently inspects native
+module metadata and audits the corresponding source payload. It retains the
+original archive bytes under versioned filenames and emits SHA256SUMS.txt and
+qualification.json. This is static package evidence, not runtime or ABI proof.
+
+Without `--create-draft`, the CLI stages review files only. The explicit
+`--license-reviewed --create-draft` combination requires operator review of
+distribution rights and creates only a draft pre-release with the exact
+qualified commit as its target. No tag or existing draft is overwritten; no
+automatic publication, nightly release or stable promotion is implemented.
+Review draft assets, installation instructions and runtime limitations before
+publishing manually. A failed upload can leave a partial draft requiring review;
+do not blindly rerun or overwrite it.

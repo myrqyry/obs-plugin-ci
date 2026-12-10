@@ -90,7 +90,22 @@ class Contract(unittest.TestCase):
         for path in WORKFLOW.parent.glob("*.yml"):
             workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
             with self.subTest(workflow=path.name):
-                self.assertEqual(workflow["permissions"], {"contents": "read"})
+                if path.name == "release-draft.yml":
+                    self.assertEqual(workflow["permissions"], {"actions": "read", "contents": "write"})
+                    self.assertEqual(set(workflow["on"]), {"workflow_call"})
+                    self.assertEqual(set(workflow["jobs"]), {"draft"})
+                    draft = workflow["jobs"]["draft"]
+                    self.assertIn("github.ref == 'refs/heads/main'", draft["if"])
+                    self.assertIn("inputs.redistribution-reviewed", draft["if"])
+                    self.assertEqual(workflow["on"]["workflow_call"]["inputs"]["redistribution-reviewed"]["required"], "true")
+                    publish = next(s for s in draft["steps"] if s.get("name") == "Verify and create draft only")
+                    self.assertIn("--license-reviewed --create-draft", publish["run"])
+                    self.assertEqual(publish["env"]["GH_TOKEN"], "${{ github.token }}")
+                    for step in draft["steps"]:
+                        if step is not publish:
+                            self.assertNotIn("GH_TOKEN", step.get("env", {}))
+                else:
+                    self.assertEqual(workflow["permissions"], {"contents": "read"})
                 for job in workflow["jobs"].values():
                     self.assertNotIn("permissions", job)
                     for step in job.get("steps", []):

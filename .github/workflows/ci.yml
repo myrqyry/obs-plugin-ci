@@ -42,6 +42,7 @@ jobs:
         run: |
           python scripts/audit_workflows.py .github/workflows
           python tests/test_workflow_audit.py
+          python tests/test_release_draft.py
           python tests/test_install_upgrade.py
           python tests/test_run_report.py
           python tests/test_dashboard_export.py
