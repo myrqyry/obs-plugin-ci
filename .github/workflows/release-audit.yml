@@ -1,0 +1,90 @@
+name: Audit verified release candidate
+on:
+  workflow_call:
+    inputs:
+      module:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      caller-revision:
+        description: Exact qualified caller SHA, not a moving branch
+        type: string
+        required: true
+      build-pin:
+        description: Immutable shared CI pin used by the original build
+        type: string
+        required: true
+      release-engine-revision:
+        description: Immutable shared CI pin containing this release workflow
+        type: string
+        required: true
+      run-id:
+        type: string
+        required: true
+      attempt:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: audit-release-${{ github.repository }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myrqyry/obs-plugin-ci
+          ref: ${{ inputs.release-engine-revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Build trusted audit engine
+        shell: bash
+        env:
+          ENGINE_REVISION: ${{ inputs.release-engine-revision }}
+        run: |
+          set -euo pipefail
+          [[ "$ENGINE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$ENGINE_REVISION"
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements/yaml.txt
+          rustup toolchain install 1.93.1 --profile minimal
+          cargo +1.93.1 build --release --locked
+      - name: Audit qualified packages without publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODULE: ${{ inputs.module }}
+          VERSION: ${{ inputs.version }}
+          CALLER_REVISION: ${{ inputs.caller-revision }}
+          BUILD_PIN: ${{ inputs.build-pin }}
+          RUN_ID: ${{ inputs.run-id }}
+          ATTEMPT: ${{ inputs.attempt }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python scripts/release_draft.py --repo "$GITHUB_REPOSITORY" --module "$MODULE" \
+            --version "$VERSION" --revision "$CALLER_REVISION" --build-pin "$BUILD_PIN" \
+            --run-id "$RUN_ID" --attempt "$ATTEMPT" --engine target/release/obs-ci \
+            --output "$RUNNER_TEMP/release-candidate"
+      - name: Upload release audit evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-audit-${{ inputs.module }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release-candidate/assets/qualification.json
+            ${{ runner.temp }}/release-candidate/assets/SHA256SUMS.txt
+            ${{ runner.temp }}/release-candidate/assets/PAYLOAD-SHA256SUMS.txt
+            ${{ runner.temp }}/release-candidate/release-notes.md
+          if-no-files-found: error
+          retention-days: 14

@@ -1775,3 +1775,10 @@ automatic publication, nightly release or stable promotion is implemented.
 Review draft assets, installation instructions and runtime limitations before
 publishing manually. A failed upload can leave a partial draft requiring review;
 do not blindly rerun or overwrite it.
+
+For a no-mutation hosted preview, use the separately permissioned
+`release-audit.yml` reusable workflow with the same run/revision/version
+inputs (no redistribution declaration). It downloads and re-audits the
+same candidate, stages local runner files, and uploads only the audit
+receipt, checksum manifests and draft notes as Actions evidence. It has
+no contents-write permission and does not create tags or releases.

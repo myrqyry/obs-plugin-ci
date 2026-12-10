@@ -104,6 +104,8 @@ class Contract(unittest.TestCase):
                     for step in draft["steps"]:
                         if step is not publish:
                             self.assertNotIn("GH_TOKEN", step.get("env", {}))
+                elif path.name == "release-audit.yml":
+                    self.assertEqual(workflow["permissions"], {"actions": "read", "contents": "read"})
                 else:
                     self.assertEqual(workflow["permissions"], {"contents": "read"})
                 for job in workflow["jobs"].values():
@@ -113,6 +115,21 @@ class Contract(unittest.TestCase):
                             self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
                         if step.get("uses", "").startswith("actions/checkout@"):
                             self.assertEqual(step["with"]["persist-credentials"], "false")
+
+    def test_release_audit_is_read_only_and_uses_the_same_promotion_engine(self):
+        workflow = yaml.load((WORKFLOW.parent / "release-audit.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        self.assertEqual(workflow["permissions"], {"actions": "read", "contents": "read"})
+        self.assertEqual(set(workflow["on"]), {"workflow_call"})
+        self.assertEqual(set(workflow["jobs"]), {"audit"})
+        job = workflow["jobs"]["audit"]
+        self.assertNotIn("permissions", job)
+        self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+        run = next(s for s in job["steps"] if s.get("name") == "Audit qualified packages without publication")
+        self.assertIn("python scripts/release_draft.py", run["run"])
+        self.assertNotIn("--create-draft", run["run"])
+        self.assertNotIn("--license-reviewed", run["run"])
+        self.assertEqual(run["env"]["GH_TOKEN"], "${{ github.token }}")
+        self.assertTrue(any(s.get("uses", "").startswith("actions/upload-artifact@") for s in job["steps"]))
 
     def test_preflight_checks_caller_files_before_matrix_builds(self):
         steps = self.workflow["jobs"]["plan"]["steps"]
