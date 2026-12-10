@@ -96,6 +96,7 @@ class Contract(unittest.TestCase):
                     self.assertEqual(set(workflow["jobs"]), {"draft"})
                     draft = workflow["jobs"]["draft"]
                     self.assertIn("github.ref == 'refs/heads/main'", draft["if"])
+                    self.assertIn("github.event.repository.default_branch", draft["if"])
                     self.assertIn("inputs.redistribution-reviewed", draft["if"])
                     self.assertEqual(workflow["on"]["workflow_call"]["inputs"]["redistribution-reviewed"]["required"], "true")
                     publish = next(s for s in draft["steps"] if s.get("name") == "Verify and create draft only")
@@ -124,6 +125,7 @@ class Contract(unittest.TestCase):
         job = workflow["jobs"]["audit"]
         self.assertNotIn("permissions", job)
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+        self.assertIn("github.event.repository.default_branch", job["if"])
         run = next(s for s in job["steps"] if s.get("name") == "Audit qualified packages without publication")
         self.assertIn("python scripts/release_draft.py", run["run"])
         self.assertNotIn("--create-draft", run["run"])

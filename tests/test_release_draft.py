@@ -54,6 +54,14 @@ class ReleaseDraft(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_run(dict(RUN,path=".github/workflows/../ci.yml"), REPO, 123, 2, SHA, PIN, "../ci.yml")
 
+    def test_master_and_timeline_workflow_are_explicit(self):
+        validate_run(dict(RUN, head_branch="master"), REPO, 123, 2, SHA, PIN, "ci.yml", "master")
+        with self.assertRaises(ValueError):
+            validate_run(RUN, REPO, 123, 2, SHA, PIN, "ci.yml", "master")
+        with self.assertRaises(ValueError):
+            validate_run(dict(RUN, head_branch="experiment"), REPO, 123, 2, SHA, PIN, "ci.yml", "experiment")
+        validate_run(dict(RUN,path=".github/workflows/shared-ci.yml"), REPO, 123, 2, SHA, PIN, "shared-ci.yml")
+
     def test_retry_selection_no_fallback(self):
         def item(name, expired=False, ident=1):
             return {"name":name, "id":ident, "expired":expired, "digest":"sha256:"+"a"*64}

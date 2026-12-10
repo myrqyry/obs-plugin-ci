@@ -1758,7 +1758,7 @@ versions and existing tags/releases are rejected. It is not a universal
 installer publisher or a substitute for per-project redistribution review.
 
 Inputs identify the exact successful main-push run ID, latest attempt, caller
-revision, original build pin, module and version. Select ci.yml (default) or obs33-compatibility.yml with the build-workflow input; the exact recorded workflow path must match. The original caller workflow
+revision, original build pin, module and version. Select ci.yml (default), obs33-compatibility.yml or shared-ci.yml with the build-workflow input; the exact recorded workflow path must match. The original caller workflow
 and literal flat Linux legacy layout declaration are inspected at that SHA;
 caller scripts and downloaded binaries are never executed. The promotion
 rechecks the eight package-producing jobs, retrieves exact artifact IDs, verifies
@@ -1782,3 +1782,5 @@ inputs (no redistribution declaration). It downloads and re-audits the
 same candidate, stages local runner files, and uploads only the audit
 receipt, checksum manifests and draft notes as Actions evidence. It has
 no contents-write permission and does not create tags or releases.
+
+Release promotion accepts main or master only, and the selected branch must match the actual repository default branch.

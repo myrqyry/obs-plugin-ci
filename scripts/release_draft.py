@@ -28,19 +28,22 @@ REPO = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 IDENT = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 MAX_ARTIFACT = 512 * 1024 * 1024
-BUILD_WORKFLOWS = ("ci.yml", "obs33-compatibility.yml")
+BUILD_WORKFLOWS = ("ci.yml", "obs33-compatibility.yml", "shared-ci.yml")
+RELEASE_BRANCHES = ("main", "master")
 TEMPLATE_PROJECT = r"(?im)^\s*project\s*\(\s*\$\{_name\}\s+VERSION\s+\$\{_version\}\s*\)"
 
-def validate_run(run, repo, run_id, attempt, revision, pin, build_workflow="ci.yml"):
+def validate_run(run, repo, run_id, attempt, revision, pin, build_workflow="ci.yml", branch="main"):
+    if branch not in RELEASE_BRANCHES:
+        raise ValueError("Unsupported release branch")
     if build_workflow not in BUILD_WORKFLOWS:
         raise ValueError("Unsupported build workflow")
     if not re.fullmatch(REPO, repo) or not re.fullmatch(SHA, revision) or not re.fullmatch(SHA, pin):
         raise ValueError("Invalid release identity")
     expected = {"id":run_id, "run_attempt":attempt, "head_sha":revision,
-                "head_branch":"main", "event":"push", "status":"completed",
+                "head_branch":branch, "event":"push", "status":"completed",
                 "conclusion":"success", "path":".github/workflows/"+build_workflow}
     if run_id < 1 or attempt < 1 or any(run.get(k)!=v for k,v in expected.items()):
-        raise ValueError("Require successful exact main push run and latest attempt")
+        raise ValueError("Require successful exact default-branch push run and latest attempt")
     if any(run.get(k,{}).get("full_name") != repo for k in ("repository","head_repository")):
         raise ValueError("Run repository mismatch")
     expected_workflow = f"myrqyry/obs-plugin-ci/.github/workflows/build.yml@{pin}"
@@ -138,9 +141,11 @@ def prepare(args):
     if not re.fullmatch(REPO,repo) or not re.fullmatch(IDENT,args.module):
         raise ValueError("Invalid repository or module")
     run=api(f"repos/{repo}/actions/runs/{args.run_id}")
-    validate_run(run,repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow)
-    if api(f"repos/{repo}/compare/{args.revision}...main")["status"] not in ("identical","ahead"):
-        raise ValueError("Qualified revision is not on current main")
+    validate_run(run,repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow,args.branch)
+    if api(f"repos/{repo}")["default_branch"] != args.branch:
+        raise ValueError("Release branch must match repository default")
+    if api(f"repos/{repo}/compare/{args.revision}...{args.branch}")["status"] not in ("identical","ahead"):
+        raise ValueError("Qualified revision is not on current default branch")
     cmake=content(repo,args.revision,"CMakeLists.txt")
     if re.search(TEMPLATE_PROJECT,cmake):
         validate_version(args.version,cmake,content(repo,args.revision,"buildspec.json"),
@@ -195,7 +200,7 @@ def prepare(args):
     with engine.open("rb") as f:
         if hashlib.file_digest(f,"sha256").hexdigest()!=engine_hash:raise ValueError("Audit engine changed")
     # Recheck live run after downloading; never promote across a retry race.
-    validate_run(api(f"repos/{repo}/actions/runs/{args.run_id}"),repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow)
+    validate_run(api(f"repos/{repo}/actions/runs/{args.run_id}"),repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow,args.branch)
     assets=root/"assets";assets.mkdir()
     for row,item in zip(rows,selected):
         old=archive_name(public,row["target"],row["obs"])
@@ -255,6 +260,7 @@ def main():
     for name in ("repo","module","version","revision","build-pin"):p.add_argument("--"+name,required=True)
     for name in ("run-id","attempt"):p.add_argument("--"+name,required=True,type=int)
     for name in ("engine","output"):p.add_argument("--"+name,required=True,type=Path)
+    p.add_argument("--branch",choices=RELEASE_BRANCHES,default="main")
     p.add_argument("--build-workflow",choices=BUILD_WORKFLOWS,default="ci.yml")
     p.add_argument("--license-reviewed",action="store_true")
     p.add_argument("--create-draft",action="store_true")

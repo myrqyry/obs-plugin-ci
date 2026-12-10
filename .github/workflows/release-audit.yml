@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   audit:
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -72,6 +72,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           CALLER_REVISION: ${{ inputs.caller-revision }}
           BUILD_PIN: ${{ inputs.build-pin }}
+          RELEASE_BRANCH: ${{ github.event.repository.default_branch }}
           BUILD_WORKFLOW: ${{ inputs.build-workflow }}
           RUN_ID: ${{ inputs.run-id }}
           ATTEMPT: ${{ inputs.attempt }}
@@ -79,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/release_draft.py --repo "$GITHUB_REPOSITORY" --module "$MODULE" \
-            --version "$VERSION" --revision "$CALLER_REVISION" --build-pin "$BUILD_PIN" --build-workflow "$BUILD_WORKFLOW" \
+            --version "$VERSION" --revision "$CALLER_REVISION" --build-pin "$BUILD_PIN" --build-workflow "$BUILD_WORKFLOW" --branch "$RELEASE_BRANCH" \
             --run-id "$RUN_ID" --attempt "$ATTEMPT" --engine target/release/obs-ci \
             --output "$RUNNER_TEMP/release-candidate"
       - name: Upload release audit evidence
