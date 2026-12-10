@@ -101,6 +101,20 @@ def configure_args(hook, root, work, target, version):
     return args
 
 
+def preflight_tests(hook, root, build, target, version, config):
+    """Optional full test contract, checked after configure and before compile."""
+    if not hasattr(hook, "test_inventory"):
+        return None
+    import native_ctest
+    required = hook.test_inventory(root, target, version)
+    if isinstance(required, (str, bytes, dict)) or required is None:
+        raise ValueError("Caller test_inventory must return unique test names")
+    required = native_ctest.validate_required(required)
+    registered = native_ctest.preflight(build, config, len(required), required)
+    print(f"Caller CTest inventory preflight: {len(registered)} exact names ({config})", flush=True)
+    return registered
+
+
 def native_test_timeout(hook):
     value = getattr(hook, "NATIVE_TEST_TIMEOUT", 120)
     if type(value) is not int or not 1 <= value <= 900:
@@ -155,6 +169,7 @@ def main():
             "-Dlibobs_DIR=" + sdk.config_dir(prefix, "libobs").as_posix(),
             "-Dobs-frontend-api_DIR=" + sdk.config_dir(prefix, "obs-frontend-api").as_posix(),
             *configure_args(hook, root, work, target, version))
+    preflight_tests(hook, root, build, target, version, "RelWithDebInfo")
     sdk.run("cmake", "--build", build, "--config", "RelWithDebInfo", "--parallel", "4")
     if int(minimum):
         env = sdk.test_environment(prefix, deps, target, obs, obs_build, graphics=graphics)

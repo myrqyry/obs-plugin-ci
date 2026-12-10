@@ -328,6 +328,38 @@ fi
         hook = SimpleNamespace(configure=lambda *a: iter(["-DFOO=ON", "-DBAR=OFF"]))
         self.assertEqual(caller.configure_args(hook, *args), ["-DFOO=ON", "-DBAR=OFF"])
 
+    def test_precompile_inventory_hook_rejects_stale_configured_tree(self):
+        from types import SimpleNamespace
+        import native_ctest
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.21)\nproject(fixture LANGUAGES NONE)\nenable_testing()\n"
+                "add_test(NAME base COMMAND ${CMAKE_COMMAND} -E true)\n"
+                "add_test(NAME extra COMMAND ${CMAKE_COMMAND} -E true)\n")
+            build = root / "build"
+            subprocess.run(["cmake", "-S", str(root), "-B", str(build),
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True)
+            args = (root, build, "linux-x86_64", "32.2.0", "Release")
+            caller.preflight_tests(SimpleNamespace(), *args)
+            hook = SimpleNamespace(test_inventory=lambda *a: ("base",))
+            with self.assertRaisesRegex(ValueError, "extra=.*extra"):
+                caller.preflight_tests(hook, *args)
+            hook.test_inventory = lambda *a: ("base", "extra")
+            self.assertEqual(caller.preflight_tests(hook, *args), ["base", "extra"])
+            hook.test_inventory = lambda *a: "base"
+            with self.assertRaises(ValueError):
+                caller.preflight_tests(hook, *args)
+
+    def test_both_drivers_preflight_before_project_compile(self):
+        for path in ("native_caller.py", "standard_linux.py"):
+            source = (ROOT / "scripts" / path).read_text()
+            configure = source.index("*configure_args(hook" if path == "native_caller.py" else "*caller.configure_args(hook")
+            preflight = source.index("preflight_tests(hook", configure)
+            compile = source.index('sdk.run("cmake", "--build", build', configure)
+            self.assertLess(configure, preflight)
+            self.assertLess(preflight, compile)
+
     def test_standard_install_notices(self):
         for target in ("windows-x64", "macos-arm64", "macos-x86_64"):
             for version in ("32.2.0", "33.0.3"):

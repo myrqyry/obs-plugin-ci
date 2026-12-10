@@ -1538,6 +1538,12 @@ The same options work with `run` and `verify` to enforce the full exact
 inventory before execution and on receipt re-verification. Python callers can
 use `preflight(build, config, minimum, required, env=env)` immediately after
 configure and `run(..., required=required, exact_required=True)` later.
+Caller hooks can declare `test_inventory(root, target, version)` returning
+the complete expected names for that target and OBS version. Both shared
+native drivers invoke the preflight after configure and before compiling
+the plugin. Existing callers without the hook are unchanged; caller-owned
+execution and final evidence gates remain mandatory.
+
 This is opt-in, and does not change existing subset or selected-case
 contracts. CMake configuration must already be available, and platform
 extras must reflect the caller's actual configuration; this does not prove

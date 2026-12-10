@@ -2533,3 +2533,9 @@ extras accepted all 119 without executing tests. RED before implementation;
 8/8 native CTest, 20/20 native caller, 36/36 workflow and 1/1 run report tests
 passed. No hosted pilot or consumer pin migration; HyperDSP corrections were
 committed independently in f1842aa. No publication in this pass.
+
+Follow-up: both shared CMake caller drivers now call optional test_inventory
+contract after configuration and before plugin compilation. Legacy callers
+without the hook are unchanged. Real configured fixture rejects stale names;
+22/22 caller, 8/8 CTest and 36/36 workflow tests passed. HyperDSP is the
+intended first adopter; no broader caller migration or release publication.

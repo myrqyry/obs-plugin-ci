@@ -141,6 +141,7 @@ def main():
             "-Dlibobs_DIR=" + str(sdk.config_dir(prefix, "libobs")),
             "-Dobs-frontend-api_DIR=" + str(sdk.config_dir(prefix, "obs-frontend-api")),
             *caller.configure_args(hook, root, work, target, version))
+    caller.preflight_tests(hook, root, build, target, version, config_name)
     sdk.run("cmake", "--build", build, "--parallel", "2")
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = os.pathsep.join([str(prefix / "lib"), str(prefix / "lib/x86_64-linux-gnu"), env.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
