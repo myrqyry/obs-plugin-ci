@@ -12,6 +12,10 @@ on:
         description: Exact qualified caller SHA, not a moving branch
         type: string
         required: true
+      build-workflow:
+        description: Exact build workflow filename
+        type: string
+        default: ci.yml
       build-pin:
         description: Immutable shared CI pin used by the original build
         type: string
@@ -68,13 +72,14 @@ jobs:
           VERSION: ${{ inputs.version }}
           CALLER_REVISION: ${{ inputs.caller-revision }}
           BUILD_PIN: ${{ inputs.build-pin }}
+          BUILD_WORKFLOW: ${{ inputs.build-workflow }}
           RUN_ID: ${{ inputs.run-id }}
           ATTEMPT: ${{ inputs.attempt }}
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
           python scripts/release_draft.py --repo "$GITHUB_REPOSITORY" --module "$MODULE" \
-            --version "$VERSION" --revision "$CALLER_REVISION" --build-pin "$BUILD_PIN" \
+            --version "$VERSION" --revision "$CALLER_REVISION" --build-pin "$BUILD_PIN" --build-workflow "$BUILD_WORKFLOW" \
             --run-id "$RUN_ID" --attempt "$ATTEMPT" --engine target/release/obs-ci \
             --output "$RUNNER_TEMP/release-candidate"
       - name: Upload release audit evidence

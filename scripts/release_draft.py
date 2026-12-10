@@ -28,13 +28,17 @@ REPO = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 IDENT = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 MAX_ARTIFACT = 512 * 1024 * 1024
+BUILD_WORKFLOWS = ("ci.yml", "obs33-compatibility.yml")
+TEMPLATE_PROJECT = r"(?im)^\s*project\s*\(\s*\$\{_name\}\s+VERSION\s+\$\{_version\}\s*\)"
 
-def validate_run(run, repo, run_id, attempt, revision, pin):
+def validate_run(run, repo, run_id, attempt, revision, pin, build_workflow="ci.yml"):
+    if build_workflow not in BUILD_WORKFLOWS:
+        raise ValueError("Unsupported build workflow")
     if not re.fullmatch(REPO, repo) or not re.fullmatch(SHA, revision) or not re.fullmatch(SHA, pin):
         raise ValueError("Invalid release identity")
     expected = {"id":run_id, "run_attempt":attempt, "head_sha":revision,
                 "head_branch":"main", "event":"push", "status":"completed",
-                "conclusion":"success", "path":".github/workflows/ci.yml"}
+                "conclusion":"success", "path":".github/workflows/"+build_workflow}
     if run_id < 1 or attempt < 1 or any(run.get(k)!=v for k,v in expected.items()):
         raise ValueError("Require successful exact main push run and latest attempt")
     if any(run.get(k,{}).get("full_name") != repo for k in ("repository","head_repository")):
@@ -44,13 +48,33 @@ def validate_run(run, repo, run_id, attempt, revision, pin):
                for x in run.get("referenced_workflows",[])):
         raise ValueError("Run did not reference required shared workflow pin")
 
-def validate_version(version, cmake):
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate buildspec key")
+        result[key] = value
+    return result
+
+def validate_version(version, cmake, metadata=None, bootstrap=None, module=None):
     if not re.fullmatch(VERSION,version):
         raise ValueError("Expected numeric MAJOR.MINOR.PATCH")
-    # Explicitly support literal CMake project versions; other schemes need a policy.
     matches = re.findall(r"(?im)^\s*project\s*\(\s*[\w.-]+\s+VERSION\s+([0-9.]+)(?=\s|\))", cmake)
-    if matches != [version]:
-        raise ValueError("Release version does not match exact source CMake project version")
+    projects = re.findall(r"(?im)^\s*project\s*\(", cmake)
+    if len(projects) == 1 and matches == [version]:
+        return
+    # Explicit support for OBS's template metadata, never execute caller CMake.
+    if (len(projects) == 1 and re.search(TEMPLATE_PROJECT, cmake)
+            and re.search(r'include\s*\(\s*"\$\{CMAKE_CURRENT_SOURCE_DIR\}/cmake/common/bootstrap\.cmake"\s+NO_POLICY_SCOPE\s*\)', cmake)
+            and isinstance(bootstrap,str) and all(re.search(pattern,bootstrap) for pattern in (
+                r'file\s*\(READ\s+"\$\{CMAKE_CURRENT_SOURCE_DIR\}/buildspec\.json"\s+buildspec\s*\)',
+                r'string\s*\(JSON\s+_name\s+GET\s+\$\{buildspec\}\s+name\s*\)',
+                r'string\s*\(JSON\s+_version\s+GET\s+\$\{buildspec\}\s+version\s*\)'))
+            and isinstance(metadata,str)):
+        spec=json.loads(metadata,object_pairs_hook=unique_object)
+        if isinstance(spec,dict) and spec.get("name")==module and spec.get("version")==version:
+            return
+    raise ValueError("Release version does not match exact source CMake project version")
 
 def select_packages(inventory, bases, attempt):
     selected=[]
@@ -114,12 +138,17 @@ def prepare(args):
     if not re.fullmatch(REPO,repo) or not re.fullmatch(IDENT,args.module):
         raise ValueError("Invalid repository or module")
     run=api(f"repos/{repo}/actions/runs/{args.run_id}")
-    validate_run(run,repo,args.run_id,args.attempt,args.revision,args.build_pin)
+    validate_run(run,repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow)
     if api(f"repos/{repo}/compare/{args.revision}...main")["status"] not in ("identical","ahead"):
         raise ValueError("Qualified revision is not on current main")
-    validate_version(args.version,content(repo,args.revision,"CMakeLists.txt"))
+    cmake=content(repo,args.revision,"CMakeLists.txt")
+    if re.search(TEMPLATE_PROJECT,cmake):
+        validate_version(args.version,cmake,content(repo,args.revision,"buildspec.json"),
+                         content(repo,args.revision,"cmake/common/bootstrap.cmake"),args.module)
+    else:
+        validate_version(args.version,cmake)
     # Read the exact historical workflow, not the working checkout.
-    workflow=yaml.load(content(repo,args.revision,".github/workflows/ci.yml"),Loader=UniqueKeysLoader)
+    workflow=yaml.load(content(repo,args.revision,".github/workflows/"+args.build_workflow),Loader=UniqueKeysLoader)
     job=workflow["jobs"]["build"]
     cfg=job["with"]
     if (job["uses"]!=f"myrqyry/obs-plugin-ci/.github/workflows/build.yml@{args.build_pin}"
@@ -166,7 +195,7 @@ def prepare(args):
     with engine.open("rb") as f:
         if hashlib.file_digest(f,"sha256").hexdigest()!=engine_hash:raise ValueError("Audit engine changed")
     # Recheck live run after downloading; never promote across a retry race.
-    validate_run(api(f"repos/{repo}/actions/runs/{args.run_id}"),repo,args.run_id,args.attempt,args.revision,args.build_pin)
+    validate_run(api(f"repos/{repo}/actions/runs/{args.run_id}"),repo,args.run_id,args.attempt,args.revision,args.build_pin,args.build_workflow)
     assets=root/"assets";assets.mkdir()
     for row,item in zip(rows,selected):
         old=archive_name(public,row["target"],row["obs"])
@@ -226,6 +255,7 @@ def main():
     for name in ("repo","module","version","revision","build-pin"):p.add_argument("--"+name,required=True)
     for name in ("run-id","attempt"):p.add_argument("--"+name,required=True,type=int)
     for name in ("engine","output"):p.add_argument("--"+name,required=True,type=Path)
+    p.add_argument("--build-workflow",choices=BUILD_WORKFLOWS,default="ci.yml")
     p.add_argument("--license-reviewed",action="store_true")
     p.add_argument("--create-draft",action="store_true")
     args=p.parse_args()
