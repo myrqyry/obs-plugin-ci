@@ -70,25 +70,57 @@ def check_configuration(build, config):
         raise ValueError(f"Requested configuration {config} does not match CMake cache")
 
 
-def run(build, output, config, minimum, *, required=(), select_required=False, env=None, test_timeout=120):
+def validate_required(required):
+    required = tuple(required)
+    if any(not isinstance(n, str) or not n.strip() for n in required) or len(set(required)) != len(required):
+        raise ValueError("Invalid required CTest names")
+    return required
+
+
+def check_inventory(inventory, minimum, required=(), *, exact=False):
+    required = set(validate_required(required))
+    registered = set(names(inventory))
+    missing = sorted(required - registered)
+    extra = sorted(registered - required) if exact else []
+    if missing or extra or len(registered) < minimum:
+        raise ValueError(f"Registered CTest inventory mismatch: missing={missing}, extra={extra}, "
+                         f"registered={len(registered)}, minimum={minimum}")
+    return sorted(registered)
+
+
+def preflight(build, config, minimum, required, *, env=None):
+    """Check the full configured inventory without building or executing tests."""
+    check_configuration(build, config)
+    required = validate_required(required)
+    if not required:
+        raise ValueError("Exact CTest inventory requires names")
+    result = subprocess.run(["ctest", "--test-dir", str(build), "-C", config,
+                             "--show-only=json-v1"], stdout=subprocess.PIPE,
+                            check=True, timeout=60, env=env)
+    if len(result.stdout) > LIMIT:
+        raise ValueError("CTest evidence size limit exceeded")
+    return check_inventory(result.stdout, minimum, required, exact=True)
+
+
+def run(build, output, config, minimum, *, required=(), select_required=False,
+        exact_required=False, env=None, test_timeout=120):
     # Never reuse an earlier invocation's report or a partially successful run.
     check_configuration(build, config)
     if not 1 <= test_timeout <= 900:
         raise ValueError("Invalid per-test timeout")
-    required = tuple(required)
-    if any(not isinstance(n, str) or not n.strip() for n in required) or len(set(required)) != len(required):
-        raise ValueError("Invalid required CTest names")
-    if select_required and not required:
-        raise ValueError("Selected CTests require exact names")
+    required = validate_required(required)
+    if (select_required or exact_required) and not required:
+        raise ValueError("Selected or exact CTests require names")
+    if select_required and exact_required:
+        raise ValueError("Selected and full exact inventories are mutually exclusive")
     output.mkdir()
     command = ["ctest", "--test-dir", str(build), "-C", config]
     if select_required:
         command += ["-R", "^(" + "|".join(re.escape(n) for n in sorted(required)) + ")$"]
     with (output / "inventory.json").open("xb") as stream:
         subprocess.run([*command, "--show-only=json-v1"], stdout=stream, check=True, timeout=60, env=env)
-    registered = set(names(read(output / "inventory.json")))
-    if len(registered) < minimum or not set(required) <= registered or (select_required and registered != set(required)):
-        raise ValueError("Registered CTest inventory missing required tests or below minimum")
+    check_inventory(read(output / "inventory.json"), minimum, required,
+                    exact=select_required or exact_required)
     subprocess.run([*command, "--output-on-failure", "--no-tests=error",
                     "--timeout", str(test_timeout), "--output-junit", str(output / "ctest.xml")],
                    check=True, timeout=900, env=env)
@@ -110,9 +142,11 @@ def verify(build, output, config, minimum):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("run", "verify"))
+    parser.add_argument("operation", choices=("run", "verify", "preflight"))
     parser.add_argument("--build", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--required-file", type=Path, help="Exact base inventory, one test name per line")
+    parser.add_argument("--extra-test", action="append", default=[], help="Additional platform-specific required name")
     parser.add_argument("--config", choices=("Debug", "Release", "RelWithDebInfo", "MinSizeRel"), required=True)
     parser.add_argument("--minimum-tests", type=int, required=True)
     parser.add_argument("--test-timeout", type=int, default=120)
@@ -124,9 +158,26 @@ def main():
         if not (build / "CMakeCache.txt").is_file() or not (build / "CTestTestfile.cmake").is_file():
             raise ValueError("Expected configured CMake test tree")
         check_configuration(build, args.config)
+        required = (validate_required(read(args.required_file).decode("utf-8").splitlines() + args.extra_test)
+                    if args.required_file else ())
+        if args.extra_test and not args.required_file:
+            raise ValueError("--extra-test requires --required-file")
+        if args.required_file and not required:
+            raise ValueError("Exact CTest inventory requires names")
+        if args.operation == "preflight":
+            if not args.required_file or args.output:
+                raise ValueError("Preflight requires --required-file and no --output")
+            registered = preflight(build, args.config, args.minimum_tests, required)
+            print(f"Preflight verified {len(registered)} named CTests ({args.config}); no tests executed")
+            return 0
+        if not args.output:
+            raise ValueError("Run and verify require --output")
         output = args.output.absolute()
-        record = (run(build, output, args.config, args.minimum_tests, test_timeout=args.test_timeout)
+        record = (run(build, output, args.config, args.minimum_tests, required=required,
+                      exact_required=bool(args.required_file), test_timeout=args.test_timeout)
                   if args.operation == "run" else verify(build, output, args.config, args.minimum_tests))
+        if args.operation == "verify" and args.required_file:
+            check_inventory(read(output / "inventory.json"), args.minimum_tests, required, exact=True)
         print(f"Verified {len(record['passed'])} named CTests ({args.config})")
     except (OSError, ValueError, TypeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:
         print(f"Native CTest: {error}", file=sys.stderr)

@@ -2518,3 +2518,18 @@ All 21 Python suites passed again with optional real SDK and TSan
 checks enabled. Strict dependency controls still report 3312/3424
 byte leaks and the video pthread_mutex_destroy race; no suppressions.
 No changes to Renderloom pin or production installation.
+
+## 2026-12-10 — Exact CTest inventory preflight
+
+HyperDSP hosted run 48607473738 passed all 119 Linux tests but its
+post-test exact inventory gate rejected four unlisted cases. Added opt-in
+shared native_ctest preflight after CMake configure, before compilation or
+execution, and exact full-inventory run/verify modes; missing and unexpected
+names are reported separately. Existing subset and selected-case semantics
+remain unchanged. Real configured HyperDSP Release tree: original committed
+inventory rejected exactly impulse-instrument, native-capture-contract,
+song-import-obs and song-midi-import; corrected local inventory plus 11 Linux
+extras accepted all 119 without executing tests. RED before implementation;
+8/8 native CTest, 20/20 native caller, 36/36 workflow and 1/1 run report tests
+passed. No hosted pilot or consumer pin migration; HyperDSP corrections were
+committed independently in f1842aa. No publication in this pass.

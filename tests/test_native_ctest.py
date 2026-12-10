@@ -81,6 +81,74 @@ add_test(NAME runtime COMMAND ${CMAKE_COMMAND} -E true)
                            required=("stage-load", "not-registered"))
             self.assertFalse((root / "all/CTEST.json").exists())
 
+    def test_exact_inventory_preflight_does_not_execute_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build = self.fixture(root, """
+add_test(NAME base COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/executed-base")
+add_test(NAME linux-extra COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/executed-extra")
+""")
+            required = root / "required.txt"
+            required.write_text("base\n", encoding="utf-8")
+            cmd = [sys.executable, str(RUNNER), "preflight", "--build", str(build),
+                   "--config", "RelWithDebInfo", "--minimum-tests", "1",
+                   "--required-file", str(required)]
+            stale = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn("extra=['linux-extra']", stale.stderr)
+            good = subprocess.run(cmd + ["--extra-test", "linux-extra"], capture_output=True, text=True)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertIn("2 named CTests", good.stdout)
+            self.assertFalse((build / "executed-base").exists())
+            self.assertFalse((build / "executed-extra").exists())
+            required.write_text("base\nmissing\n", encoding="utf-8")
+            missing = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("missing=['missing']", missing.stderr)
+            required.write_text("base\nbase\n", encoding="utf-8")
+            duplicate = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(duplicate.returncode, 0)
+            self.assertIn("Invalid required CTest names", duplicate.stderr)
+
+    def test_exact_cli_run_and_verify_preserve_required_inventory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build = self.fixture(root, """
+add_test(NAME base COMMAND ${CMAKE_COMMAND} -E true)
+add_test(NAME extra COMMAND ${CMAKE_COMMAND} -E true)
+""")
+            required = root / "required.txt"
+            required.write_text("base\nextra\n", encoding="utf-8")
+            evidence = root / "evidence"
+            options = ["--build", str(build), "--config", "RelWithDebInfo",
+                       "--minimum-tests", "1", "--required-file", str(required),
+                       "--output", str(evidence)]
+            for operation in ("run", "verify"):
+                result = subprocess.run([sys.executable, str(RUNNER), operation, *options],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            required.write_text("base\n", encoding="utf-8")
+            result = subprocess.run([sys.executable, str(RUNNER), "verify", *options],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("extra=['extra']", result.stderr)
+
+    def test_exact_run_rejects_extra_before_executing(self):
+        sys.path.insert(0, str(RUNNER.parent))
+        import native_ctest as runner
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build = self.fixture(root, """
+add_test(NAME base COMMAND ${CMAKE_COMMAND} -E false)
+add_test(NAME extra COMMAND ${CMAKE_COMMAND} -E false)
+""")
+            evidence = root / "evidence"
+            with self.assertRaisesRegex(ValueError, "extra=.*extra"):
+                runner.run(build, evidence, "RelWithDebInfo", 1,
+                           required=("base",), exact_required=True)
+            self.assertFalse((evidence / "ctest.xml").exists())
+            self.assertFalse((evidence / "CTEST.json").exists())
+
     def test_qt_report_rejects_missing_duplicate_skipped_and_failed_functions(self):
         sys.path.insert(0, str(RUNNER.parent))
         from qt_report import verify

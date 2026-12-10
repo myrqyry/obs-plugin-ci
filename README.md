@@ -1525,6 +1525,24 @@ CMake test tree:
     python scripts/native_ctest.py run --build /path/to/build --output /path/to/new-evidence --config RelWithDebInfo --minimum-tests 2
     python scripts/native_ctest.py verify --build /path/to/build --output /path/to/new-evidence --config RelWithDebInfo --minimum-tests 2
 
+For callers with a checked-in exact test inventory, check the configured tree
+before compilation or test execution (after CMake configure):
+
+    python scripts/native_ctest.py preflight --build /path/to/build --config RelWithDebInfo --minimum-tests 2 --required-file tests/ci-test-inventory.txt --extra-test platform-only-case
+
+The required file contains one unique test name per line. Repeat
+`--extra-test` for platform-specific required cases, or omit it for a
+complete inventory file. Both missing and unexpected registrations are
+reported by name; no test executes and no passing-test receipt is created.
+The same options work with `run` and `verify` to enforce the full exact
+inventory before execution and on receipt re-verification. Python callers can
+use `preflight(build, config, minimum, required, env=env)` immediately after
+configure and `run(..., required=required, exact_required=True)` later.
+This is opt-in, and does not change existing subset or selected-case
+contracts. CMake configuration must already be available, and platform
+extras must reflect the caller's actual configuration; this does not prove
+compilation or test success.
+
 The selected configuration must match the single-config build cache
 or exist in the multi-config list. All discovered named tests must
 appear exactly once with successful run status in the CTest JUnit
