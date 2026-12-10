@@ -28,6 +28,19 @@ fn capture_module(
     target: &str,
     obs: &str,
 ) -> Result<(Receipt, String, Vec<u8>)> {
+    capture_module_with_layout(path, module, target, obs, false)
+}
+
+fn capture_module_with_layout(
+    path: &Path,
+    module: &str,
+    target: &str,
+    obs: &str,
+    flat_linux_legacy: bool,
+) -> Result<(Receipt, String, Vec<u8>)> {
+    if flat_linux_legacy && (target != "linux-x86_64" || obs != "32.2.0") {
+        return Err("Flat layout is only valid for Linux OBS 32.2.0".into());
+    }
     if !module
         .as_bytes()
         .first()
@@ -58,7 +71,11 @@ fn capture_module(
                 "dll"
             };
             let middle = if layout == "legacy" { "bin/64bit/" } else { "" };
-            format!("{module}/{middle}{module}.{ext}")
+            if flat_linux_legacy {
+                format!("{middle}{module}.{ext}")
+            } else {
+                format!("{module}/{middle}{module}.{ext}")
+            }
         }
         "macos-arm64" | "macos-x86_64" => format!("{module}.plugin/Contents/MacOS/{module}"),
         _ => return Err("Unsupported native target".into()),
@@ -75,8 +92,15 @@ fn capture_module(
     Ok((archive, module_path, bytes))
 }
 
-pub fn inspect_module(path: &Path, module: &str, target: &str, obs: &str) -> Result<ModuleReceipt> {
-    let (archive, module_path, bytes) = capture_module(path, module, target, obs)?;
+pub fn inspect_module(
+    path: &Path,
+    module: &str,
+    target: &str,
+    obs: &str,
+    flat_linux_legacy: bool,
+) -> Result<ModuleReceipt> {
+    let (archive, module_path, bytes) =
+        capture_module_with_layout(path, module, target, obs, flat_linux_legacy)?;
     inspect_bytes(archive, module_path, &bytes, target)
 }
 

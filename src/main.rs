@@ -140,6 +140,9 @@ enum Command {
         target: String,
         #[arg(long)]
         obs_version: String,
+        /// Explicitly permit the flat Linux OBS 32.2.0 package layout.
+        #[arg(long)]
+        flat_linux_legacy: bool,
     },
     /// Inspect macOS Mach-O load commands and verify thin or universal slices.
     InspectMachoAbi {
@@ -353,6 +356,7 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
             module,
             target,
             obs_version,
+            flat_linux_legacy,
         } => {
             println!(
                 "{}",
@@ -360,7 +364,8 @@ fn run(command: Command) -> Result<(), Box<dyn Error>> {
                     &archive,
                     &module,
                     &target,
-                    &obs_version
+                    &obs_version,
+                    flat_linux_legacy
                 )?)?
             );
         }

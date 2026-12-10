@@ -470,6 +470,34 @@ fn inspect_real_compiled_module_and_reject_missing_export() {
             let receipt: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
             assert_eq!(receipt["format"], expected_format);
             assert_eq!(receipt["required_exports"].as_array().unwrap().len(), 3);
+            if target == "linux-x86_64" {
+                let flat = dir.path().join("flat-test.tar.gz");
+                tar_package(&flat, &[("bin/64bit/example.so", &bytes)]);
+                let inspect = |archive: &Path, version: &str, flat: bool| {
+                    let mut cmd = cli();
+                    cmd.arg("inspect-module").arg(archive).args([
+                        "--module",
+                        "example",
+                        "--target",
+                        target,
+                        "--obs-version",
+                        version,
+                    ]);
+                    if flat {
+                        cmd.arg("--flat-linux-legacy");
+                    }
+                    cmd.output().unwrap()
+                };
+                assert!(!inspect(&flat, "32.2.0", false).status.success());
+                let result = inspect(&flat, "32.2.0", true);
+                assert!(result.status.success(), "{result:?}");
+                let flat_receipt: serde_json::Value =
+                    serde_json::from_slice(&result.stdout).unwrap();
+                assert_eq!(flat_receipt["module_path"], "bin/64bit/example.so");
+                assert!(!inspect(&archive, "32.2.0", true).status.success());
+                assert!(!inspect(&flat, "33.0.3", true).status.success());
+            }
+
             if target == "windows-x64" {
                 let extended = cli()
                     .arg("inspect-pe-abi")

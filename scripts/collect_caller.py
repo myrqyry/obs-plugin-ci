@@ -94,8 +94,10 @@ def collect(args):
         directory, attempt, name = selected[base]
         archive = directory / archive_name(public, target, obs)
         exact_files(directory, [archive.name, "SHA256SUMS"])
+        layout = ["--flat-linux-legacy"] if (getattr(args, "flat_linux_legacy", False)
+                    and target == "linux-x86_64" and obs == "32.2.0") else []
         receipt = engine_call(engine, "inspect-module", archive, "--module", args.module,
-                              "--target", target, "--obs-version", obs)
+                              "--target", target, "--obs-version", obs, *layout)
         binaries[target, obs] = archive
         modules.append({"target": target, "obs_layout": obs, "planned_runner": row["runner"],
                         "artifact": name, "artifact_attempt": attempt,
@@ -149,6 +151,7 @@ def main():
     parser.add_argument("--obs-version", action="append", default=[],
                         help="Restrict static audit to selected OBS versions; repeat if needed")
     parser.add_argument("--source-package", action="store_true")
+    parser.add_argument("--flat-linux-legacy", action="store_true")
     parser.add_argument("--caller-repository")
     parser.add_argument("--caller-revision", required=True)
     parser.add_argument("--workflow-pin")
