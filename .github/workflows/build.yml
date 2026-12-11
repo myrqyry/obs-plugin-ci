@@ -64,6 +64,10 @@ on:
         description: Upload audited packages (false retains verification without distribution)
         type: boolean
         default: true
+      runtime-pins-required:
+        description: Require a nonempty starter runtime origin manifest (otherwise verify it when present)
+        type: boolean
+        default: false
       workflow-audit:
         description: Run pinned shared static workflow policy audit before native builds
         type: boolean
@@ -310,6 +314,62 @@ jobs:
               if any(not line.startswith(" ") for line in status.splitlines()):
                   raise SystemExit("Submodules not initialized at their pinned revisions")
           print("Caller checkout preflight passed")
+          PYTHON
+
+      - name: Verify shared runtime pins
+        shell: bash
+        env:
+          RUNTIME_PINS_REQUIRED: ${{ inputs.runtime-pins-required }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, re
+          from pathlib import Path
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError(f"Duplicate manifest key: {key}")
+                  result[key] = value
+              return result
+
+          def matches(pattern, value):
+              return isinstance(value, str) and re.fullmatch(pattern, value)
+
+          root = Path.cwd()
+          runtime = root / "src/runtime"
+          manifest = runtime / "origin.json"
+          # Never treat a dangling link as an absent optional manifest.
+          if (root / "src").is_symlink() or runtime.is_symlink() or manifest.is_symlink():
+              raise SystemExit("Symlink in runtime pin manifest path")
+          if not manifest.exists():
+              if os.environ["RUNTIME_PINS_REQUIRED"] == "true":
+                  raise SystemExit("Required runtime pin manifest missing")
+              print("No shared runtime pins declared")
+              raise SystemExit(0)
+          try:
+              if not manifest.is_file():
+                  raise ValueError("Runtime pin manifest is not a regular file")
+              data = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=unique)
+              if (not isinstance(data, dict) or set(data) != {"schema", "repository", "headers"}
+                      or type(data["schema"]) is not int or data["schema"] != 1
+                      or data["repository"] != "https://github.com/myrqyry/obs-plugin"
+                      or not isinstance(data["headers"], dict) or not data["headers"]):
+                  raise ValueError("Invalid runtime pin manifest")
+              for name, pin in sorted(data["headers"].items()):
+                  if (not matches(r"[a-z][a-z0-9-]*\.(?:h|hpp|cuh)", name)
+                          or not isinstance(pin, dict) or set(pin) != {"commit", "sha256"}
+                          or not matches(r"[0-9a-f]{40}", pin["commit"])
+                          or not matches(r"[0-9a-f]{64}", pin["sha256"])):
+                      raise ValueError(f"Invalid runtime pin: {name!r}")
+                  header = runtime / name
+                  if header.is_symlink() or not header.is_file():
+                      raise ValueError(f"Missing regular pinned header: {name}")
+                  if hashlib.sha256(header.read_bytes()).hexdigest() != pin["sha256"]:
+                      raise ValueError(f"Runtime pin drift: {name}")
+              print(f"Verified {len(data['headers'])} local runtime digests (offline)")
+          except (OSError, ValueError) as error:
+              raise SystemExit(str(error))
           PYTHON
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6

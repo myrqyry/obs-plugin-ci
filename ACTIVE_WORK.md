@@ -2539,3 +2539,16 @@ contract after configuration and before plugin compilation. Legacy callers
 without the hook are unchanged. Real configured fixture rejects stale names;
 22/22 caller, 8/8 CTest and 36/36 workflow tests passed. HyperDSP is the
 intended first adopter; no broader caller migration or release publication.
+
+## 2026-12-11 — Shared runtime pin preflight
+
+Planning now checks present schema-1 starter runtime manifests and exact
+consumer digests before allocating native jobs; runtime-pins-required=true
+also rejects a missing manifest. No canonical source fetch or new build
+dependency, and no existing caller pin changed. RED missing gate, GREEN
+37/37 workflow contracts and 5/5 workflow audit tests; exact extracted
+workflow step checked 26 live consumer pins across four repositories.
+Static policy audit parsed all eight workflows; existing release-draft
+write-permission review finding retained. This verifies digest consistency,
+not canonical source authentication or inventory completeness. Hosted
+qualification and publication remain outstanding.

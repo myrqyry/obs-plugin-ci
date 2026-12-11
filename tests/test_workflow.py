@@ -168,6 +168,51 @@ class Contract(unittest.TestCase):
             (hook.parent / "verify-native.py").write_text("fixture\n")
             self.assertEqual(run(DRIVER="native", PROFILE="full", REQUIRED_PATHS="").returncode, 0)
 
+    def test_runtime_pin_gate_executes_before_native_builds(self):
+        plan = self.workflow["jobs"]["plan"]["steps"]
+        gate = next(s for s in plan if s.get("name") == "Verify shared runtime pins")
+        self.assertLess(plan.index(next(s for s in plan if s.get("name") == "Validate caller checkout")),
+                        plan.index(gate))
+        self.assertIn("plan", self.workflow["jobs"]["build"]["needs"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            runtime = root / "src/runtime"
+            runtime.mkdir(parents=True)
+            manifest = runtime / "origin.json"
+            header = runtime / "asset-worker.hpp"
+            header.write_bytes(b"fixture")
+            pin = {"commit": "a"*40, "sha256": hashlib.sha256(b"fixture").hexdigest()}
+            data = {"schema": 1, "repository": "https://github.com/myrqyry/obs-plugin",
+                    "headers": {header.name: pin}}
+            def run(required=False):
+                return subprocess.run(shell_command(gate), cwd=root,
+                                      env={**os.environ, "RUNTIME_PINS_REQUIRED": str(required).lower()},
+                                      capture_output=True, text=True)
+            self.assertEqual(run().returncode, 0)
+            self.assertNotEqual(run(True).returncode, 0)
+            manifest.write_text(json.dumps(data))
+            self.assertEqual(run(True).returncode, 0)
+            header.write_bytes(b"drift")
+            self.assertNotEqual(run().returncode, 0)
+            header.write_bytes(b"fixture")
+            pin["commit"] = "main"
+            manifest.write_text(json.dumps(data))
+            self.assertNotEqual(run().returncode, 0)
+            pin["commit"] = "a"*40
+            data["headers"]["../outside.hpp"] = pin
+            manifest.write_text(json.dumps(data))
+            self.assertNotEqual(run().returncode, 0)
+            del data["headers"]["../outside.hpp"]
+            manifest.write_text(json.dumps(data))
+            header.unlink()
+            self.assertNotEqual(run().returncode, 0)
+            header.write_bytes(b"fixture")
+            manifest.write_text('{"schema":1,"schema":1,' + json.dumps(data)[1:])
+            self.assertNotEqual(run().returncode, 0)
+            data["headers"] = {}
+            manifest.write_text(json.dumps(data))
+            self.assertNotEqual(run().returncode, 0)
+
     def test_preflight_rejects_uninitialized_real_submodule(self):
         preflight = next(s for s in self.workflow["jobs"]["plan"]["steps"]
                          if s.get("name") == "Validate caller checkout")

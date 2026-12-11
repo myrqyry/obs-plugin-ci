@@ -120,6 +120,13 @@ artifact names and upload contract stay unchanged:
   immutable repair entry is also rejected. Names are 1–32 ASCII alphanumeric,
   hyphen or underscore characters, starting with an alphanumeric character.
   The default empty namespace preserves the existing primary key.
+- `runtime-pins-required: true`: require the starter runtime source manifest
+  at `src/runtime/origin.json` during planning. Any present manifest is checked
+  even without this option. The gate validates the schema and exact local
+  header SHA-256 values offline; it does not fetch or authenticate the
+  canonical source commit or prove completeness of the selected inventory.
+  For source-commit provenance use the starter's maintainer pinning tool.
+  Existing callers without a manifest need not opt in.
 - `workflow-audit: true` with a full `engine-revision` pin: audit all caller
   workflow YAML during planning, before native jobs are allocated. The pinned
   policy script checks parse coverage, duplicate keys, executable-job timeouts,
