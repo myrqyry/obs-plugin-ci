@@ -2552,3 +2552,31 @@ Static policy audit parsed all eight workflows; existing release-draft
 write-permission review finding retained. This verifies digest consistency,
 not canonical source authentication or inventory completeness. Hosted
 qualification and publication remain outstanding.
+
+## 2026-12-15 — Caller convergence pilot and Sight inventory repair
+
+Sound hosted run 49474767856 reached the actual settings-picker test and
+rejected the intentional family-specific YAMNet folder. RED against the
+installed module; corrected Settings fresh/reset checks include directory
+existence (caller commit 1a6a9b4). Local isolated branch
+ci/shared-engine-52104c0 at 63996a0 changes only the workflow pin to
+52104c0f51e8c20f41475a10368cd5f61aed5fcc. Old and new matrix selectors
+both select Linux x86_64 / OBS 32.2.0; caller checkout and five runtime
+digests pass. Full unmodified caller verifier executed from a detached
+pilot worktree using an isolated SDK metadata overlay of locally installed
+OBS 32.2.0, not the hosted SDK download/build. All 35 model-free test
+groups, exact staged payload, source archive, and candidate engine's
+binary/source handoff steps passed. Local receipt: /tmp/sound-ci-full.wQWzBu/full.log.
+
+Sight hosted run 49474757213 failed both Linux legs at the exact registry
+smoke test and all six non-Linux legs at the native installed asset
+inventory. Both omissions are the shipped GPU Detail filter/effect.
+Local RED reproduced via actual libobs registry smoke and a native
+staging fixture; GREEN 6/6 CI contract tests and 3/3 OBS render tests
+(manual text, GPU concealment, GPU detail). Staging regression requires
+the asset and rejects missing, modified and additional unreviewed files.
+Caller commit 7820d99; evidence /tmp/sight-ci-contract.n12FSK. Fixture does not execute Windows
+or macOS binaries; entire 73-case Linux hosted-equivalent suite not rerun.
+No production pin changed, no push, no new hosted job or release.
+Recent Soma, Pluginarium and Renderloom jobs were blocked by GitHub
+billing before execution; native requalification remains outstanding.
