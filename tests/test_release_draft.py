@@ -1,14 +1,18 @@
 """Release promotion policy and exact byte handling (no network mutation)."""
+import contextlib
 import hashlib
 import io
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import release_draft
 from release_draft import validate_run, select_packages, unpack_artifact, validate_version
 
 SHA = "a" * 40
@@ -90,6 +94,79 @@ class ReleaseDraft(unittest.TestCase):
             with self.assertRaises(ValueError):
                 unpack_artifact(bad,"sha256:"+hashlib.sha256(bad).hexdigest(),root/"bad",["package.zip","SHA256SUMS"])
             self.assertFalse((root/"escape").exists())
+
+    def _mock_source(self, hook_code, package_name=""):
+        workflow = (
+            "jobs:\n"
+            "  build:\n"
+            f"    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@{PIN}\n"
+            "    with:\n"
+            f"      engine-revision: {PIN}\n"
+            "      module: example\n"
+            "      driver: caller\n"
+            "      profile: full\n"
+            '      source-package: "true"\n'
+            '      verify-source-payload: "true"\n'
+            f'      package-name: "{package_name}"\n'
+            "      minimum-tests: 1\n"
+        )
+        files = {
+            "CMakeLists.txt": "project(example VERSION 0.1.0)",
+            ".github/workflows/ci.yml": workflow,
+            ".github/scripts/ci-native.py": hook_code,
+        }
+        def fake_api(path):
+            if path.endswith("/actions/runs/123"):
+                return RUN
+            if path == f"repos/{REPO}":
+                return {"default_branch": "main"}
+            if "/compare/" in path:
+                return {"status": "identical"}
+            raise AssertionError(f"Unexpected api path: {path}")
+        def fake_content(repo, revision, name):
+            return files[name]
+        return fake_api, fake_content
+
+    def test_empty_package_name_falls_back_to_module(self):
+        fake_api, fake_content = self._mock_source("", package_name="")
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = Path(tmp) / "obs-ci"
+            engine.write_bytes(b"engine")
+            args = SimpleNamespace(
+                repo=REPO, module="example", version="0.1.0", revision=SHA,
+                build_pin=PIN, run_id=123, attempt=2, engine=engine,
+                output=Path(tmp) / "out", branch="main",
+                build_workflow="ci.yml", license_reviewed=False,
+            )
+            with mock.patch.object(release_draft, "api", side_effect=fake_api), \
+                 mock.patch.object(release_draft, "content", side_effect=fake_content), \
+                 mock.patch.object(release_draft, "engine_call", return_value={"include": []}) as mocked_plan:
+                with self.assertRaisesRegex(ValueError, "Unexpected full release matrix"):
+                    release_draft.prepare(args)
+            call_args = mocked_plan.call_args.args
+            idx = call_args.index("--package-name")
+            self.assertEqual(call_args[idx + 1], "example")
+
+    def test_invalid_hook_syntax_exits_with_error_message(self):
+        fake_api, fake_content = self._mock_source("FLAT_LINUX_LEGACY = (\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = Path(tmp) / "obs-ci"
+            engine.write_bytes(b"engine")
+            argv = [
+                "release_draft.py", "--repo", REPO, "--module", "example",
+                "--version", "0.1.0", "--revision", SHA, "--build-pin", PIN,
+                "--run-id", "123", "--attempt", "2",
+                "--engine", str(engine), "--output", str(Path(tmp) / "out"),
+            ]
+            stderr = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), \
+                 mock.patch.object(release_draft, "api", side_effect=fake_api), \
+                 mock.patch.object(release_draft, "content", side_effect=fake_content), \
+                 contextlib.redirect_stderr(stderr):
+                code = release_draft.main()
+            self.assertEqual(code, 1)
+            self.assertIn("Release draft failed:", stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
 
 if __name__=="__main__":
     unittest.main()

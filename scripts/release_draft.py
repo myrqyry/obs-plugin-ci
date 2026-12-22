@@ -171,7 +171,7 @@ def prepare(args):
             if not isinstance(node.value,ast.Constant) or type(node.value.value) is not bool:
                 raise ValueError("Flat layout declaration must be literal")
             flat=node.value.value
-    public=cfg.get("package-name",args.module)
+    public=cfg.get("package-name") or args.module
     if not re.fullmatch(IDENT,public):raise ValueError("Invalid public package name")
     minimum=int(cfg["minimum-tests"])
     if minimum<1:raise ValueError("Invalid minimum test count")
@@ -270,7 +270,7 @@ def main():
         assets,notes=prepare(args)
         if args.create_draft:create_draft(args,assets,notes)
         else:print(f"Prepared {assets}; no GitHub mutation")
-    except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile,yaml.YAMLError,subprocess.CalledProcessError) as exc:
+    except (OSError,ValueError,KeyError,TypeError,SyntaxError,zipfile.BadZipFile,yaml.YAMLError,subprocess.CalledProcessError) as exc:
         print(f"Release draft failed: {exc}",file=sys.stderr);return 1
     return 0
 
