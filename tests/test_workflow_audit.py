@@ -89,6 +89,26 @@ jobs:
             self.assertNotEqual(status, 0)
             self.assertFalse(result["parse_coverage_complete"])
 
+    def test_trailing_newline_references_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            sha = "a" * 40
+            digest = "b" * 64
+            (directory / "newline.yml").write_text(
+                "jobs:\n"
+                "  run:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 5\n"
+                "    steps:\n"
+                f'      - uses: "actions/checkout@{sha}\\n"\n'
+                f'      - uses: "docker://alpine@sha256:{digest}\\n"\n'
+            )
+            status, result = audit(directory)
+            self.assertNotEqual(status, 0)
+            self.assertTrue(result["parse_coverage_complete"])
+            findings = [(f["step"], f["code"]) for f in result["findings"] if f["severity"] == "error"]
+            self.assertEqual(findings, [(0, "unpinned-reference"), (1, "unpinned-reference")])
+
 
 if __name__ == "__main__":
     unittest.main()

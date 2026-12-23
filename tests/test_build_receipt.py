@@ -133,5 +133,39 @@ class BuildReceipt(unittest.TestCase):
             with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                 evidence.receipt(before, before, source, sdk, build, junit, archive, ENGINE, 1)
 
+    def test_sdk_state_ignores_symlinked_receipt_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, sdk, _, _ = self.fixture(root)
+            target = root / "external-receipt.json"
+            target.write_text('{"schema": 1}\n')
+            receipt_path = sdk.parent / "SDK-RECEIPT.json"
+            receipt_path.symlink_to(target)
+            state = evidence.sdk_state(sdk, "32.2.0", "local-sdk")
+            self.assertIsNone(state["observed_sdk_receipt_sha256"])
+            receipt_path.unlink()
+            receipt_path.write_text('{"schema": 1}\n')
+            state = evidence.sdk_state(sdk, "32.2.0", "local-sdk")
+            self.assertEqual(state["observed_sdk_receipt_sha256"], evidence.digest(receipt_path))
+
+    def test_cmake_state_excludes_leading_slash_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, sdk, config, _ = self.fixture(root)
+            build = root / "build"
+            build.mkdir()
+            compiler = shutil.which("cc")
+            (build / "CMakeCache.txt").write_text(
+                f"//Comment about home dir\n"
+                f"/CMAKE_HOME_DIRECTORY:INTERNAL={root / 'other'}\n"
+                f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n"
+                f"libobs_DIR:PATH={config}\n"
+                f"CMAKE_C_COMPILER:FILEPATH={compiler}\n"
+                f"CMAKE_GENERATOR:INTERNAL=Ninja\n"
+            )
+            state = evidence.cmake_state(build, source, sdk)
+            self.assertEqual(state["generator"], "Ninja")
+            self.assertIn("CMAKE_C_COMPILER", state["tools"])
+
 if __name__ == "__main__":
     unittest.main()

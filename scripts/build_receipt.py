@@ -94,7 +94,7 @@ def sdk_state(root, version, origin):
     return {"version": version, "origin": origin,
             "declared_source_pin_sha256": sdk_pin(version)["source_sha256"],
             "tree_sha256": record_hash(records), "entries": len(records),
-            "observed_sdk_receipt_sha256": digest(observed_receipt) if observed_receipt.is_file() else None,
+            "observed_sdk_receipt_sha256": digest(observed_receipt) if not observed_receipt.is_symlink() and observed_receipt.is_file() else None,
             "declared_sdk_receipt_verified_by_driver": origin == "shared-verified-cache"}
 
 
@@ -130,7 +130,7 @@ def cmake_state(build, source, sdk):
     cache = build / "CMakeCache.txt"
     values = {}
     for line in cache.read_text(encoding="utf-8").splitlines():
-        match = re.fullmatch(r"([^:#=]+):[^=]+=(.*)", line)
+        match = re.fullmatch(r"([^#/:][^:#=]*):[^=]+=(.*)", line)
         if match:
             values[match[1]] = match[2]
     if Path(values.get("CMAKE_HOME_DIRECTORY", "")).resolve() != source.resolve():

@@ -208,7 +208,15 @@ def publish(root, module, source, new, apply, *, rollback=False):
             shutil.copytree(destination, candidate, symlinks=True)
             require_exact(before, safe_inventory(candidate))
             for name in old_files:
-                (candidate / name).unlink()
+                path = candidate / name
+                path.unlink()
+                parent = path.parent
+                while parent != candidate:
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        break
+                    parent = parent.parent
             (candidate / STATE).unlink()
         else:
             candidate.mkdir()

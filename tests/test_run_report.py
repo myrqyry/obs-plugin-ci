@@ -38,6 +38,37 @@ class Report(unittest.TestCase):
             self.assertFalse(report["qualification_verified"])
             self.assertEqual(report["jobs"][1]["failed_step"], "Restore or prepare Linux SDK")
 
+    def test_newer_workflow_steps_are_mapped(self):
+        step_names = [
+            "Verify shared runtime pins",
+            "Install pinned engine toolchain",
+            "Prepare Linux engine cache key",
+            "Require engine capabilities",
+            "Verify native CTest evidence",
+            "Upload native CTest evidence",
+        ]
+        jobs = [
+            {
+                "databaseId": idx + 1,
+                "name": f"job-{idx + 1}",
+                "status": "completed",
+                "conclusion": "failure",
+                "steps": [{"name": step_name, "status": "completed", "conclusion": "failure"}],
+            }
+            for idx, step_name in enumerate(step_names)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.json"
+            path.write_text(json.dumps({
+                "databaseId": 89, "headSha": "b" * 40,
+                "status": "completed", "conclusion": "failure", "jobs": jobs,
+            }))
+            result = subprocess.run([sys.executable, str(SCRIPT), str(path)],
+                                    check=True, capture_output=True, text=True)
+            report = json.loads(result.stdout)
+            for job in report["jobs"]:
+                self.assertNotEqual(job["category"], "failed-step-unknown", job["failed_step"])
+
 
 if __name__ == "__main__":
     unittest.main()

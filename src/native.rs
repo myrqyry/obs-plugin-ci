@@ -804,7 +804,7 @@ pub fn inspect_pe_abi(
             .get(..directory.size as usize)
             .ok_or("Truncated PE import directory")?;
         let mut terminated = false;
-        for descriptor in table.chunks_exact(20).take(4097) {
+        for descriptor in table.as_chunks::<20>().0.iter().take(4097) {
             if descriptor.iter().all(|b| *b == 0) {
                 terminated = true;
                 break;
@@ -823,8 +823,8 @@ pub fn inspect_pe_abi(
             libraries.insert(dll.clone());
             let thunks = pe_rva(&bytes, &binary, if lookup == 0 { iat } else { lookup })?;
             let mut end = false;
-            for thunk in thunks.chunks_exact(8) {
-                let value = u64::from_le_bytes(thunk.try_into().unwrap());
+            for thunk in thunks.as_chunks::<8>().0 {
+                let value = u64::from_le_bytes(*thunk);
                 if value == 0 {
                     end = true;
                     break;

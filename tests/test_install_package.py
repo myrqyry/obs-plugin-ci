@@ -339,6 +339,68 @@ class InstallPackage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reject_mapped([binary])
 
+    def test_bundle_rejects_shared_multi_entry_manifest(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            version = "32.2.0"
+            shared_orig = package(root, "shared", version, {
+                "data/shared-runtime.json": b'{"schema":1,"module":"synapse","version":"1.0.0","abi":1}'
+            }, "synapse")
+            primary_orig = package(root, "primary", version, {}, "first-plugin")
+            combined = root / "combined"
+            combined.mkdir()
+            primary = combined / primary_orig.name
+            shared = combined / shared_orig.name
+            shutil.copyfile(primary_orig, primary)
+            shutil.copyfile(shared_orig, shared)
+            manifest_lines = (
+                primary_orig.with_name("SHA256SUMS").read_text(encoding="utf-8").strip() + "\n"
+                + shared_orig.with_name("SHA256SUMS").read_text(encoding="utf-8").strip() + "\n"
+            )
+            (combined / "SHA256SUMS").write_text(manifest_lines, encoding="utf-8")
+            result = run(sys.executable, SCRIPT, "install-bundle", "--engine", ENGINE,
+                         "--archive", primary, "--plugins-root", plugins, "--module", "first-plugin",
+                         "--obs-version", version, "--shared-module", "synapse",
+                         "--shared-archive", shared, "--apply", "--obs-stopped", check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Archive name or SHA-256 mismatch", result.stderr)
+            self.assertEqual(list(plugins.iterdir()), [])
+
+    def test_upgrade_replaces_owned_directory_with_regular_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugins = root / "plugins"
+            plugins.mkdir()
+            old = package(root, "old", "32.2.0", {
+                "data/resource/old.txt": b"old nested",
+                "data/keep-dir/owned.txt": b"owned alongside user",
+            })
+            new = package(root, "new", "33.0.3", {
+                "data/resource": b"new regular file",
+            })
+            dest = plugins / "fixture-plugin"
+            install(plugins, old, "32.2.0", "--apply", "--obs-stopped")
+            self.assertEqual((dest / "data/resource/old.txt").read_bytes(), b"old nested")
+            user_file = dest / "data/keep-dir/user.txt"
+            user_file.write_bytes(b"user file")
+            receipt = json.loads(install(plugins, new, "33.0.3", "--apply", "--obs-stopped").stdout)
+            self.assertTrue(receipt["applied"])
+            backup = Path(receipt["backup"])
+            self.assertTrue((dest / "data/resource").is_file())
+            self.assertEqual((dest / "data/resource").read_bytes(), b"new regular file")
+            self.assertTrue((dest / "data/keep-dir").is_dir())
+            self.assertEqual(user_file.read_bytes(), b"user file")
+            self.assertFalse((dest / "data/keep-dir/owned.txt").exists())
+            rb = json.loads(rollback(plugins, backup, "32.2.0", "--apply", "--obs-stopped").stdout)
+            self.assertTrue(rb["applied"])
+            self.assertTrue((dest / "data/resource").is_dir())
+            self.assertEqual((dest / "data/resource/old.txt").read_bytes(), b"old nested")
+            self.assertEqual((dest / "data/keep-dir/owned.txt").read_bytes(), b"owned alongside user")
+            self.assertEqual(user_file.read_bytes(), b"user file")
+
 
 if __name__ == "__main__":
     unittest.main()

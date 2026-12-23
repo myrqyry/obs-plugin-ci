@@ -1190,8 +1190,7 @@ python3 scripts/install_package.py install-bundle --engine target/release/obs-ci
 # Append --apply --obs-stopped to apply to a deliberately stopped profile.
 ```
 
-Both archives need their own adjacent SHA256SUMS (or one manifest covering
-both). The shared archive owns a descriptor at
+Each archive must be placed in its own directory with its own single-entry adjacent SHA256SUMS (multi-entry manifests are rejected by `obs-ci`). The shared archive owns a descriptor at
 `data/shared-runtime.json`, for example
 `{"schema":1,"module":"synapse","version":"1.0.0","abi":1}`.
 The version is a numeric three-part release; the positive integer ABI

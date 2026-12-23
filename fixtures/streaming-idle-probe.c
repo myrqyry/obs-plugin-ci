@@ -54,8 +54,10 @@ static void inspect(const char *id)
     bool called=proc_handler_call(obs_source_get_proc_handler(source),"streaming_media_status",&cd);
     require(called,"caller creation did not register status procedure");
     if(called){
-        require(strcmp(calldata_string(&cd,"title"),"")==0,"nonempty title");
-        require(strcmp(calldata_string(&cd,"error"),"")==0,"nonempty error");
+        const char *title=calldata_string(&cd,"title");
+        const char *error=calldata_string(&cd,"error");
+        require(title && strcmp(title,"")==0,"nonempty title");
+        require(error && strcmp(error,"")==0,"nonempty error");
     fprintf(stderr,"PHASE state\n");
         require(obs_source_media_get_state(source)==OBS_MEDIA_STATE_STOPPED,"not stopped");
         struct child_state state={.parent=source};

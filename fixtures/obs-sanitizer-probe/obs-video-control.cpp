@@ -14,7 +14,10 @@ int main(int argc,char **argv) {
     v.base_width=v.output_width=64; v.base_height=v.output_height=64;
     v.output_format=VIDEO_FORMAT_BGRA; v.colorspace=VIDEO_CS_709;
     v.range=VIDEO_RANGE_FULL; v.scale_type=OBS_SCALE_BILINEAR;
-    if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS) return 3;
+    if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS) {
+        obs_shutdown();
+        return 3;
+    }
     obs_source_info i{};
     i.id="diagnostic_input"; i.type=OBS_SOURCE_TYPE_INPUT;
     i.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_CUSTOM_DRAW;
@@ -29,7 +32,10 @@ int main(int argc,char **argv) {
     };
     obs_register_source(&i);
     auto *source=obs_source_create(i.id,"Diagnostic",nullptr,nullptr);
-    if(!source) return 4;
+    if(!source) {
+        obs_shutdown();
+        return 4;
+    }
     obs_set_output_source(0,source);
     auto output=+[](void*,video_data*){};
     obs_add_raw_video_callback(nullptr,output,nullptr);

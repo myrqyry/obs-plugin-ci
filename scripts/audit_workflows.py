@@ -34,9 +34,9 @@ def audit(directory):
             if any(part in ("", ".", "..") for part in value[2:].split("/")):
                 add(file, job, "invalid-reference", step=step)
         elif value.startswith("docker://"):
-            if not re.search(r"@sha256:[a-f0-9]{64}$", value):
+            if not re.search(r"@sha256:[a-f0-9]{64}\Z", value):
                 add(file, job, "unpinned-reference", step=step)
-        elif not re.search(r"@[a-f0-9]{40}$", value):
+        elif not re.search(r"@[a-f0-9]{40}\Z", value):
             add(file, job, "unpinned-reference", step=step)
 
     if directory.is_symlink() or not directory.is_dir():
