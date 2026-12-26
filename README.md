@@ -1024,9 +1024,14 @@ python3 scripts/quality_probe.py --source source.mkv \
 It decodes each distinct input file once with FFmpeg to RGB24, checks
 matching dimensions, declared average frame rate and decoded frame count,
 and reports per-frame PSNR/MSE against both references plus pre-encode
-alteration. The new JSON receipt stamps SHA-256 checked before and after
-decode, stream metadata, FFmpeg version and the metric backend, with the five
-worst frames for each comparison. NumPy accelerates the pixel arithmetic when
+alteration. Alongside ordinary mean MSE, the report adapts
+[VES's rank-weighted ranking](https://github.com/Xaymar/video-encoder-sampler)
+to MSE for each comparison: sort frames worst to best, weight the
+worst 2, the median about 1 and the best 0. Lower is better. This makes a
+single severe quality drop count more than a few clean frames; it does not
+rank multiple encoder configurations or compute VMAF. The JSON receipt stamps
+SHA-256 checked before and after decode, stream metadata, FFmpeg version and
+the metric backend, with the five worst frames for each comparison. NumPy accelerates the pixel arithmetic when
 installed; the standard-library path remains available. At most 300 frames
 are read by default; inputs must each be at most 1 GiB and at most 3840x2160.
 Existing reports are never overwritten, and failures leave no partial report.

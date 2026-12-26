@@ -75,6 +75,17 @@ def psnr(error):
     return None if error == 0 else round(10 * math.log10(255 * 255 / error), 6)
 
 
+def rank_weighted_mse(errors):
+    """Worst-to-best linear weights: 2 for worst, ~1 at median, 0 for best."""
+    if not errors:
+        raise ValueError("Cannot rank an empty frame sequence")
+    if len(errors) == 1:
+        return errors[0]
+    ordered = sorted(errors, reverse=True)
+    n = len(ordered)
+    return sum(error * 2 * (n - 1 - i) for i, error in enumerate(ordered)) / (n * (n - 1))
+
+
 def compare(source, encoder_input, encoded, max_frames=300):
     paths = [Path(p).resolve(strict=True) for p in (source, encoder_input, encoded)]
     if any(not p.is_file() or p.stat().st_size > 1024 ** 3 for p in paths):
@@ -141,13 +152,16 @@ def compare(source, encoder_input, encoded, max_frames=300):
     keys = ("true", "distorted", "pre_encode")
     return {
         "schema": 1, "scope": "aligned-offline-rgb24-psnr",
-        "caveat": "RGB PSNR is a numeric diagnostic, not VMAF or perceptual quality; frame timestamps and temporal alignment are not verified.",
+        "caveat": "RGB PSNR/MSE and rank-weighted MSE are numeric diagnostics, not VMAF or perceptual quality; frame timestamps and temporal alignment are not verified.",
         "width": width, "height": height, "fps": str(fps), "frames": len(scores),
         "unique_decodes": len(unique_paths), "decoder": version,
         "metric_backend": "numpy" if np is not None else "python",
         "inputs": {role: {"sha256": hashes[role_indices[i]], "stream": metadata[i][0]}
                    for i, role in enumerate(("source", "encoder_input", "encoded"))},
         "mean_mse": {k: round(sum(s[f"{k}_mse"] for s in scores) / len(scores), 6) for k in keys},
+        "rank_weighted_mse": {k: round(rank_weighted_mse([s[f"{k}_mse"] for s in scores]), 6)
+                              for k in keys},
+        "rank_weighting": "Worst frame weight 2, median about 1, best 0; lower MSE is better.",
         "worst_frames": {k: sorted(scores, key=lambda s: (-s[f"{k}_mse"], s["frame"]))[:5]
                          for k in keys},
         "per_frame": scores,

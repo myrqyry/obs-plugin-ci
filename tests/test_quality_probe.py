@@ -43,6 +43,8 @@ class QualityProbe(unittest.TestCase):
             self.assertEqual(len(report["per_frame"]), 4)
             self.assertEqual(report["inputs"]["source"]["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
             self.assertNotEqual(report["mean_mse"]["true"], report["mean_mse"]["distorted"])
+            self.assertGreaterEqual(report["rank_weighted_mse"]["true"], report["mean_mse"]["true"])
+            self.assertGreaterEqual(report["rank_weighted_mse"]["distorted"], report["mean_mse"]["distorted"])
             self.assertEqual(report["worst_frames"]["true"][0]["frame"],
                              max(report["per_frame"], key=lambda x: x["true_mse"])["frame"])
             self.assertEqual(report["unique_decodes"], 3)
@@ -65,6 +67,22 @@ class QualityProbe(unittest.TestCase):
             accelerated = quality_probe.mse(a, b)
             with patch.object(quality_probe, "np", None):
                 self.assertEqual(quality_probe.mse(a, b), accelerated)
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+
+    def test_rank_weighting_prefers_consistency_over_one_bad_frame(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import quality_probe
+            spiky = [0, 0, 0, 100]
+            consistent = [30, 30, 30, 30]
+            self.assertLess(sum(spiky) / len(spiky), sum(consistent) / len(consistent))
+            self.assertEqual(quality_probe.rank_weighted_mse(spiky), 50)
+            self.assertEqual(quality_probe.rank_weighted_mse(consistent), 30)
+            self.assertGreater(quality_probe.rank_weighted_mse(spiky),
+                               quality_probe.rank_weighted_mse(consistent))
+            self.assertEqual(quality_probe.rank_weighted_mse([7]), 7)
+            self.assertEqual(quality_probe.rank_weighted_mse([0, 0, 0]), 0)
         finally:
             sys.path.remove(str(ROOT / "scripts"))
 
