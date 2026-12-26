@@ -1009,6 +1009,36 @@ No frontend, actual GPU performance, asynchronous frames, HDR,
 temporal effects or physical device behavior is qualified. No
 automatic workflow gate or caller migration.
 
+### Offline recording quality probe
+
+When a caller has three frame-aligned recordings (original source,
+encoder-fed video after any scale/filter/conversion, and encoded output),
+run the optional dual-reference diagnostic:
+
+```sh
+python3 scripts/quality_probe.py --source source.mkv \
+  --encoder-input fed.mkv --encoded recording.mkv \
+  --output quality.json --max-frames 300
+```
+
+It decodes each distinct input file once with FFmpeg to RGB24, checks
+matching dimensions, declared average frame rate and decoded frame count,
+and reports per-frame PSNR/MSE against both references plus pre-encode
+alteration. The new JSON receipt stamps SHA-256 checked before and after
+decode, stream metadata, FFmpeg version and the metric backend, with the five
+worst frames for each comparison. NumPy accelerates the pixel arithmetic when
+installed; the standard-library path remains available. At most 300 frames
+are read by default; inputs must each be at most 1 GiB and at most 3840x2160.
+Existing reports are never overwritten, and failures leave no partial report.
+Requires local `ffmpeg` and `ffprobe`; it does not run inside OBS or add a CI gate.
+
+Frame timestamps and temporal alignment must be established by the caller;
+matching nominal rates and counts alone do not establish correspondence.
+RGBA alpha and HDR precision are lost in RGB24. PSNR is a numeric diagnostic,
+not VMAF or a subjective quality verdict. A deliberate filter effect can
+lower the source comparison while improving the intended result; compare
+encoded output with the actual encoder-fed reference to isolate encoding loss.
+
 For explicit module resource and locale lookup, use
 `--resource-plan plan.json` as a mutually exclusive probe mode. The
 schema-1 JSON object has locale (e.g. es-ES), files (data-root-relative
